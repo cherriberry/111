@@ -34,6 +34,9 @@ enum class MaterialType {
 // from the course rendering equation and Whitted ray tracing formulas.
 class Material {
 public:
+    static bool useTextures;
+    static bool useNormalMaps;
+    static bool useGGXSampling;
 
     explicit Material(const Vector3f &d_color, const Vector3f &s_color = Vector3f::ZERO, float s = 0) :
             diffuseColor(d_color), specularColor(s_color), emissionColor(Vector3f::ZERO),
@@ -137,6 +140,11 @@ public:
     }
 
     Vector3f evaluateBRDF(const Vector3f &wi, const Vector3f &wo, const Vector3f &normal) const {
+        return evaluateBRDF(wi, wo, normal, diffuseColor);
+    }
+
+    Vector3f evaluateBRDF(const Vector3f &wi, const Vector3f &wo, const Vector3f &normal,
+                          const Vector3f &surfaceColor) const {
         if (wi.squaredLength() < 1e-8f || wo.squaredLength() < 1e-8f) {
             return Vector3f::ZERO;
         }
@@ -147,7 +155,7 @@ public:
         }
 
         if (type == MaterialType::DIFFUSE) {
-            return diffuseColor / float(M_PI);
+            return surfaceColor / float(M_PI);
         }
         if (type == MaterialType::GLOSSY) {
             Vector3f v = wo.normalized();
@@ -183,7 +191,7 @@ public:
             }
             Vector3f F = F0 + (Vector3f(1.0f, 1.0f, 1.0f) - F0) * std::pow(1.0f - vdoth, 5.0f);
             Vector3f spec = F * (D * G / (4.0f * ndotv * ndotl + 1e-7f));
-            Vector3f diff = diffuseColor / float(M_PI);
+            Vector3f diff = surfaceColor / float(M_PI);
             return diff + spec;
         }
 
@@ -191,14 +199,14 @@ public:
     }
 
     Vector3f diffuseAt(const Hit &hit) const {
-        if (texture == nullptr || !hit.getHasTexCoord()) {
+        if (!useTextures || texture == nullptr || !hit.getHasTexCoord()) {
             return diffuseColor;
         }
         return sampleImage(texture, hit.getTexCoord());
     }
 
     Vector3f shadeNormal(const Hit &hit) const {
-        if (normalMap == nullptr || !hit.getHasTexCoord()) {
+        if (!useNormalMaps || normalMap == nullptr || !hit.getHasTexCoord()) {
             return hit.getNormal();
         }
         Vector3f mapped = sampleImage(normalMap, hit.getTexCoord()) * 2.0f - Vector3f(1, 1, 1);
@@ -240,7 +248,8 @@ public:
         return 0.0f;
     }
 
-    BSDFSample sampleBSDF(const Vector3f &wo, const Vector3f &normal, std::mt19937 &rng) const {
+    BSDFSample sampleBSDF(const Vector3f &wo, const Vector3f &normal, const Vector3f &surfaceColor,
+                          std::mt19937 &rng) const {
         BSDFSample sample;
         Vector3f rawNormal = normal.normalized();
         Vector3f n = faceForward(rawNormal, wo);
@@ -267,18 +276,18 @@ public:
         }
         if (type == MaterialType::DIFFUSE) {
             sample.direction = uniformSampleHemisphere(n, rng);
-            sample.pdf = pdfBRDF(sample.direction, wo, n);
+            sample.pdf = useGGXSampling ? pdfBRDF(sample.direction, wo, n) : 1.0f / (2.0f * float(M_PI));
             if (sample.pdf <= 1e-7f) {
                 return sample;
             }
             float cos_i = std::max(0.0f, Vector3f::dot(n, sample.direction));
-            sample.weight = evaluateBRDF(sample.direction, wo, n) * (cos_i / sample.pdf);
+            sample.weight = evaluateBRDF(sample.direction, wo, n, surfaceColor) * (cos_i / sample.pdf);
             sample.valid = true;
             sample.delta = false;
             return sample;
         }
         if (type == MaterialType::GLOSSY) {
-            sample.direction = sampleGGXReflection(wo, n, rng);
+            sample.direction = useGGXSampling ? sampleGGXReflection(wo, n, rng) : uniformSampleHemisphere(n, rng);
             if (sample.direction.squaredLength() < 1e-8f) {
                 return sample;
             }
@@ -287,7 +296,7 @@ public:
                 return sample;
             }
             float cos_i = std::max(0.0f, Vector3f::dot(n, sample.direction));
-            sample.weight = evaluateBRDF(sample.direction, wo, n) * (cos_i / sample.pdf);
+            sample.weight = evaluateBRDF(sample.direction, wo, n, surfaceColor) * (cos_i / sample.pdf);
             sample.valid = true;
             sample.delta = false;
             return sample;

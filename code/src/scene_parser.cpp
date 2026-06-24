@@ -306,20 +306,10 @@ Material *SceneParser::parseMaterial() {
     answer->setRoughness(roughness);
     answer->setDispersion(dispersion);
     if (filename[0] != 0) {
-        const char *ext = &filename[strlen(filename) - 4];
-        if (!strcmp(ext, ".ppm")) {
-            answer->setTexture(Image::LoadPPM(filename));
-        } else if (!strcmp(ext, ".tga")) {
-            answer->setTexture(Image::LoadTGA(filename));
-        }
+        answer->setTexture(Image::LoadImage(filename));
     }
     if (normalFilename[0] != 0) {
-        const char *ext = &normalFilename[strlen(normalFilename) - 4];
-        if (!strcmp(ext, ".ppm")) {
-            answer->setNormalMap(Image::LoadPPM(normalFilename));
-        } else if (!strcmp(ext, ".tga")) {
-            answer->setNormalMap(Image::LoadTGA(normalFilename));
-        }
+        answer->setNormalMap(Image::LoadImage(normalFilename));
     }
     return answer;
 }
@@ -461,6 +451,7 @@ RectangleLight *SceneParser::parseRectangleLight() {
     Vector3f u(1, 0, 0);
     Vector3f v(0, 0, 1);
     Vector3f emission(8, 8, 8);
+    bool visible = true;
     getToken(token);
     assert (!strcmp(token, "{"));
     while (true) {
@@ -473,6 +464,8 @@ RectangleLight *SceneParser::parseRectangleLight() {
             v = readVector3f();
         } else if (!strcmp(token, "emission") || !strcmp(token, "emissionColor") || !strcmp(token, "color")) {
             emission = readVector3f();
+        } else if (!strcmp(token, "visible")) {
+            visible = readInt() != 0;
         } else {
             assert (!strcmp(token, "}"));
             break;
@@ -482,7 +475,7 @@ RectangleLight *SceneParser::parseRectangleLight() {
     lightMaterial->setType(MaterialType::EMISSIVE);
     lightMaterial->setEmission(emission);
     owned_materials.push_back(lightMaterial);
-    return new RectangleLight(center, u, v, lightMaterial);
+    return new RectangleLight(center, u, v, lightMaterial, visible);
 }
 
 Droplet *SceneParser::parseDroplet() {

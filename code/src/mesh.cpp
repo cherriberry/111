@@ -8,6 +8,10 @@
 #include <iostream>
 #include <sstream>
 
+bool Mesh::useBVH = true;
+bool Mesh::useVertexNormals = true;
+bool Mesh::useTexCoords = true;
+
 namespace {
 int fixIndex(int idx, int count) {
     if (idx > 0) {
@@ -74,7 +78,10 @@ bool hasSupportedImageExtension(const std::string &filename) {
     std::string lower = lowerCopy(filename);
     return lower.size() >= 4 &&
            (lower.substr(lower.size() - 4) == ".ppm" ||
-            lower.substr(lower.size() - 4) == ".tga");
+            lower.substr(lower.size() - 4) == ".tga" ||
+            lower.substr(lower.size() - 4) == ".png" ||
+            lower.substr(lower.size() - 4) == ".jpg" ||
+            (lower.size() >= 5 && lower.substr(lower.size() - 5) == ".jpeg"));
 }
 
 bool isLikelyMirror(const std::string &name, const Vector3f &ks, float ns) {
@@ -94,7 +101,7 @@ bool containsName(const std::vector<std::string> &names, const std::string &name
 }
 
 bool Mesh::intersect(const Ray &r, Hit &h, float tmin) {
-    if (!bvhNodes.empty()) {
+    if (useBVH && !bvhNodes.empty()) {
         return intersectNode(0, r, h, tmin);
     }
 
@@ -237,6 +244,7 @@ void Mesh::loadMaterialLibrary(const std::string &objFilename, const std::string
         Vector3f ke{0.0f, 0.0f, 0.0f};
         float ns = 0.0f;
         std::string mapKd;
+        std::string normalMap;
     };
 
     auto flush = [&](const MtlState &state) {
@@ -260,12 +268,13 @@ void Mesh::loadMaterialLibrary(const std::string &objFilename, const std::string
         if (!state.mapKd.empty()) {
             std::string texturePath = joinPath(objDir, normalizeTexturePath(state.mapKd));
             if (hasSupportedImageExtension(texturePath)) {
-                const char *ext = &texturePath.c_str()[texturePath.size() - 4];
-                if (!std::strcmp(ext, ".ppm")) {
-                    m->setTexture(Image::LoadPPM(texturePath.c_str()));
-                } else if (!std::strcmp(ext, ".tga")) {
-                    m->setTexture(Image::LoadTGA(texturePath.c_str()));
-                }
+                m->setTexture(Image::LoadImage(texturePath.c_str()));
+            }
+        }
+        if (!state.normalMap.empty()) {
+            std::string normalPath = joinPath(objDir, normalizeTexturePath(state.normalMap));
+            if (hasSupportedImageExtension(normalPath)) {
+                m->setNormalMap(Image::LoadImage(normalPath.c_str()));
             }
         }
 
@@ -297,6 +306,9 @@ void Mesh::loadMaterialLibrary(const std::string &objFilename, const std::string
             ss >> current.ns;
         } else if (tok == "map_Kd") {
             ss >> current.mapKd;
+        } else if (tok == "map_Bump" || tok == "map_bump" || tok == "bump" ||
+                   tok == "map_Kn" || tok == "norm" || tok == "normalMap") {
+            ss >> current.normalMap;
         }
     }
     flush(current);
@@ -324,13 +336,13 @@ Triangle Mesh::makeTriangle(int triId) const {
     bool hasNormals = true;
     bool hasTex = true;
     for (int i = 0; i < 3; ++i) {
-        if (triIndex.normal[i] >= 0 && triIndex.normal[i] < static_cast<int>(vn.size())) {
+        if (useVertexNormals && triIndex.normal[i] >= 0 && triIndex.normal[i] < static_cast<int>(vn.size())) {
             ns[i] = vn[triIndex.normal[i]];
         } else {
             ns[i] = n[triId];
             hasNormals = false;
         }
-        if (triIndex.tex[i] >= 0 && triIndex.tex[i] < static_cast<int>(vt.size())) {
+        if (useTexCoords && triIndex.tex[i] >= 0 && triIndex.tex[i] < static_cast<int>(vt.size())) {
             ts[i] = vt[triIndex.tex[i]];
         } else {
             ts[i] = Vector2f::ZERO;

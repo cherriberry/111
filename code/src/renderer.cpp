@@ -14,6 +14,10 @@
 #include <omp.h>
 #endif
 
+bool Material::useTextures = true;
+bool Material::useNormalMaps = true;
+bool Material::useGGXSampling = true;
+
 namespace {
 const float kEps = 1e-4f;
 
@@ -65,8 +69,8 @@ void Renderer::render(Image &image) {
 
             for (int s = 0; s < samples; ++s) {
                 std::mt19937 rng(options.seed + y * width * samples + x * samples + s);
-                float dx = samples == 1 ? 0.5f : dist(rng);
-                float dy = samples == 1 ? 0.5f : dist(rng);
+                float dx = (samples == 1 || !options.jitter) ? 0.5f : dist(rng);
+                float dy = (samples == 1 || !options.jitter) ? 0.5f : dist(rng);
                 Ray ray = camera->generateRay(Vector2f(x + dx, y + dy), rng,
                                               options.apertureRadius, options.focusDistance);
 
@@ -188,9 +192,10 @@ Vector3f Renderer::tracePath(const Ray &ray, int depth, std::mt19937 &rng,
 
     Material *material = hit.getMaterial();
     Vector3f hitPoint = ray.pointAtParameter(hit.getT());
-    Vector3f normal = hit.getNormal().normalized();
+    Vector3f normal = material->shadeNormal(hit).normalized();
     Vector3f wo = -ray.getDirection().normalized();
     Vector3f n = Material::faceForward(normal, wo);
+    Vector3f surfaceColor = material->diffuseAt(hit);
 
     if (material->isEmissive()) {
         if (depth == 0 || lastBounceDelta || options.mode == RenderMode::PATH) {
@@ -201,10 +206,10 @@ Vector3f Renderer::tracePath(const Ray &ray, int depth, std::mt19937 &rng,
 
     Vector3f radiance = Vector3f::ZERO;
     if (options.mode == RenderMode::PATH_NEE && !material->isDelta()) {
-        radiance += estimateDirectLight(hitPoint, n, wo, material, rng);
+        radiance += estimateDirectLight(hitPoint, n, wo, material, surfaceColor, rng);
     }
 
-    if (material->getType() == MaterialType::GLASS && material->getDispersion() > 0.0f) {
+    if (options.dispersion && material->getType() == MaterialType::GLASS && material->getDispersion() > 0.0f) {
         float baseIor = material->getIor();
         float d = material->getDispersion();
         float iors[3] = {baseIor + d, baseIor, std::max(1.01f, baseIor - d)};
@@ -232,7 +237,7 @@ Vector3f Renderer::tracePath(const Ray &ray, int depth, std::mt19937 &rng,
     }
 
     std::uniform_real_distribution<float> dist(0.0f, 1.0f);
-    BSDFSample sample = material->sampleBSDF(wo, normal, rng);
+    BSDFSample sample = material->sampleBSDF(wo, normal, surfaceColor, rng);
     if (!sample.valid || sample.weight.squaredLength() <= 0.0f) {
         return radiance;
     }
@@ -253,7 +258,7 @@ Vector3f Renderer::tracePath(const Ray &ray, int depth, std::mt19937 &rng,
 
 Vector3f Renderer::estimateDirectLight(const Vector3f &hitPoint, const Vector3f &normal,
                                        const Vector3f &wo, Material *material,
-                                       std::mt19937 &rng) const {
+                                       const Vector3f &surfaceColor, std::mt19937 &rng) const {
     if (emitters.empty()) {
         return Vector3f::ZERO;
     }
@@ -288,7 +293,7 @@ Vector3f Renderer::estimateDirectLight(const Vector3f &hitPoint, const Vector3f 
 
         float selectPdf = 1.0f / static_cast<float>(emitters.size());
         float lightPdf = lightSample.pdfArea * selectPdf * distance2 / std::max(1e-6f, cosLight);
-        Vector3f brdf = material->evaluateBRDF(wi, wo, normal);
+        Vector3f brdf = material->evaluateBRDF(wi, wo, normal, surfaceColor);
         Vector3f emission = lightSample.material->getEmission();
         sum += emission * brdf * (cosSurface / (lightPdf + 1e-7f));
     }

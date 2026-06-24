@@ -8,14 +8,17 @@
 // Originality note: independently implemented rectangular area light geometry and sampling.
 class RectangleLight : public Object3D {
 public:
-    RectangleLight(const Vector3f &center, const Vector3f &u, const Vector3f &v, Material *m)
-            : Object3D(m), center(center), edgeU(u), edgeV(v) {
+    RectangleLight(const Vector3f &center, const Vector3f &u, const Vector3f &v, Material *m, bool visible = true)
+            : Object3D(m), center(center), edgeU(u), edgeV(v), visible(visible) {
         Vector3f cross = Vector3f::cross(edgeU, edgeV);
         rectArea = cross.length();
         normal = rectArea > 1e-8f ? cross / rectArea : Vector3f(0, 1, 0);
     }
 
     bool intersect(const Ray &r, Hit &h, float tmin) override {
+        if (!visible) {
+            return false;
+        }
         float denom = Vector3f::dot(normal, r.getDirection());
         if (std::fabs(denom) < 1e-6f) {
             return false;
@@ -68,6 +71,7 @@ private:
     Vector3f edgeV;
     Vector3f normal;
     float rectArea;
+    bool visible;
 };
 
 #endif

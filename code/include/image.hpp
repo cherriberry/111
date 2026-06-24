@@ -45,6 +45,8 @@ public:
         data[y * width + x] = color;
     }
 
+    static Image *LoadImage(const char *filename);
+
     static Image *LoadPPM(const char *filename);
 
     void SavePPM(const char *filename) const;

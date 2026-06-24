@@ -1,6 +1,11 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
+#include <cctype>
+#include <string>
+#include <png.h>
+#include <jpeglib.h>
 
 #include "image.hpp"
 
@@ -35,6 +40,156 @@ unsigned char ClampColorComponent( float c )
     }
 
     return ( unsigned char )tmp;
+}
+
+
+namespace {
+std::string LowerExtension(const char *filename) {
+    std::string name(filename == nullptr ? "" : filename);
+    size_t pos = name.find_last_of('.');
+    std::string ext = pos == std::string::npos ? "" : name.substr(pos);
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return std::tolower(c); });
+    return ext;
+}
+
+Image *LoadPNGImage(const char *filename) {
+    FILE *fp = fopen(filename, "rb");
+    if (fp == nullptr) {
+        return nullptr;
+    }
+    unsigned char header[8];
+    if (fread(header, 1, 8, fp) != 8 || png_sig_cmp(header, 0, 8)) {
+        fclose(fp);
+        return nullptr;
+    }
+
+    png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
+    if (png == nullptr) {
+        fclose(fp);
+        return nullptr;
+    }
+    png_infop info = png_create_info_struct(png);
+    if (info == nullptr) {
+        png_destroy_read_struct(&png, nullptr, nullptr);
+        fclose(fp);
+        return nullptr;
+    }
+    if (setjmp(png_jmpbuf(png))) {
+        png_destroy_read_struct(&png, &info, nullptr);
+        fclose(fp);
+        return nullptr;
+    }
+
+    png_init_io(png, fp);
+    png_set_sig_bytes(png, 8);
+    png_read_info(png, info);
+
+    png_uint_32 width = png_get_image_width(png, info);
+    png_uint_32 height = png_get_image_height(png, info);
+    int colorType = png_get_color_type(png, info);
+    int bitDepth = png_get_bit_depth(png, info);
+
+    if (bitDepth == 16) {
+        png_set_strip_16(png);
+    }
+    if (colorType == PNG_COLOR_TYPE_PALETTE) {
+        png_set_palette_to_rgb(png);
+    }
+    if (colorType == PNG_COLOR_TYPE_GRAY && bitDepth < 8) {
+        png_set_expand_gray_1_2_4_to_8(png);
+    }
+    if (png_get_valid(png, info, PNG_INFO_tRNS)) {
+        png_set_tRNS_to_alpha(png);
+    }
+    if (colorType == PNG_COLOR_TYPE_GRAY || colorType == PNG_COLOR_TYPE_GRAY_ALPHA) {
+        png_set_gray_to_rgb(png);
+    }
+    if (!(colorType & PNG_COLOR_MASK_ALPHA)) {
+        png_set_add_alpha(png, 0xff, PNG_FILLER_AFTER);
+    }
+
+    png_read_update_info(png, info);
+    png_size_t rowBytes = png_get_rowbytes(png, info);
+    unsigned char *pixels = new unsigned char[rowBytes * height];
+    png_bytep *rows = new png_bytep[height];
+    for (png_uint_32 y = 0; y < height; ++y) {
+        rows[y] = pixels + y * rowBytes;
+    }
+    png_read_image(png, rows);
+
+    Image *image = new Image(static_cast<int>(width), static_cast<int>(height));
+    for (png_uint_32 y = 0; y < height; ++y) {
+        unsigned char *row = rows[y];
+        for (png_uint_32 x = 0; x < width; ++x) {
+            unsigned char *px = row + x * 4;
+            image->SetPixel(static_cast<int>(x), static_cast<int>(y),
+                            Vector3f(px[0] / 255.0f, px[1] / 255.0f, px[2] / 255.0f));
+        }
+    }
+
+    delete[] rows;
+    delete[] pixels;
+    png_destroy_read_struct(&png, &info, nullptr);
+    fclose(fp);
+    return image;
+}
+
+Image *LoadJPEGImage(const char *filename) {
+    FILE *fp = fopen(filename, "rb");
+    if (fp == nullptr) {
+        return nullptr;
+    }
+
+    jpeg_decompress_struct cinfo;
+    jpeg_error_mgr jerr;
+    cinfo.err = jpeg_std_error(&jerr);
+    jpeg_create_decompress(&cinfo);
+    jpeg_stdio_src(&cinfo, fp);
+    jpeg_read_header(&cinfo, TRUE);
+    jpeg_start_decompress(&cinfo);
+
+    int width = static_cast<int>(cinfo.output_width);
+    int height = static_cast<int>(cinfo.output_height);
+    int components = static_cast<int>(cinfo.output_components);
+    Image *image = new Image(width, height);
+    unsigned char *row = new unsigned char[width * components];
+
+    while (cinfo.output_scanline < cinfo.output_height) {
+        JSAMPROW rows[1] = { row };
+        int y = static_cast<int>(cinfo.output_scanline);
+        jpeg_read_scanlines(&cinfo, rows, 1);
+        for (int x = 0; x < width; ++x) {
+            unsigned char r = row[x * components + 0];
+            unsigned char g = components > 1 ? row[x * components + 1] : r;
+            unsigned char b = components > 2 ? row[x * components + 2] : r;
+            image->SetPixel(x, y, Vector3f(r / 255.0f, g / 255.0f, b / 255.0f));
+        }
+    }
+
+    delete[] row;
+    jpeg_finish_decompress(&cinfo);
+    jpeg_destroy_decompress(&cinfo);
+    fclose(fp);
+    return image;
+}
+}
+
+Image* Image::LoadImage(const char *filename) {
+    assert(filename != NULL);
+    std::string ext = LowerExtension(filename);
+    if (ext == ".ppm") {
+        return LoadPPM(filename);
+    }
+    if (ext == ".tga") {
+        return LoadTGA(filename);
+    }
+    if (ext == ".png") {
+        return LoadPNGImage(filename);
+    }
+    if (ext == ".jpg" || ext == ".jpeg") {
+        return LoadJPEGImage(filename);
+    }
+    return nullptr;
 }
 
 // Save and Load data type 2 Targa (.tga) files

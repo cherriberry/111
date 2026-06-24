@@ -9,6 +9,8 @@
 #include "group.hpp"
 #include "light.hpp"
 #include "renderer.hpp"
+#include "material.hpp"
+#include "mesh.hpp"
 
 #include <string>
 
@@ -115,7 +117,9 @@ void printUsage() {
     cout << "  --spp <samples> --max-depth <bounces> --seed <value>" << endl;
     cout << "  --nee-samples <samples> --firefly-clamp <value>" << endl;
     cout << "  --openmp 0|1 --post-filter 0|1 --gamma 0|1" << endl;
-    cout << "  --mis 0|1 --brdf-sampling 0|1" << endl;
+    cout << "  --bvh 0|1 --mesh-uv 0|1 --mesh-normals 0|1" << endl;
+    cout << "  --textures 0|1 --normal-maps 0|1 --dispersion 0|1" << endl;
+    cout << "  --jitter 0|1 --ggx-sampling 0|1" << endl;
 }
 
 bool parseMode(const string &value, RenderMode &mode) {
@@ -148,6 +152,12 @@ int main(int argc, char *argv[]) {
     string outputFile = argv[2];
 
     RenderOptions options = makeInternalRenderOptions(inputFile, outputFile);
+    bool useBVH = true;
+    bool useMeshUV = true;
+    bool useMeshNormals = true;
+    bool useTextures = true;
+    bool useNormalMaps = true;
+    bool useGGXSampling = true;
     int overrideWidth = 0;
     int overrideHeight = 0;
 
@@ -193,6 +203,22 @@ int main(int argc, char *argv[]) {
             options.postFilter = parseBool(value);
         } else if (key == "--gamma") {
             options.gammaCorrect = parseBool(value);
+        } else if (key == "--bvh") {
+            useBVH = parseBool(value);
+        } else if (key == "--mesh-uv") {
+            useMeshUV = parseBool(value);
+        } else if (key == "--mesh-normals") {
+            useMeshNormals = parseBool(value);
+        } else if (key == "--textures") {
+            useTextures = parseBool(value);
+        } else if (key == "--normal-maps") {
+            useNormalMaps = parseBool(value);
+        } else if (key == "--dispersion") {
+            options.dispersion = parseBool(value);
+        } else if (key == "--jitter") {
+            options.jitter = parseBool(value);
+        } else if (key == "--ggx-sampling" || key == "--brdf-sampling") {
+            useGGXSampling = parseBool(value);
         } else {
             cout << "Unknown option: " << key << endl;
             return 1;
@@ -203,6 +229,13 @@ int main(int argc, char *argv[]) {
         cout << "spp, max-depth, and nee-samples must be positive." << endl;
         return 1;
     }
+
+    Mesh::useBVH = useBVH;
+    Mesh::useTexCoords = useMeshUV;
+    Mesh::useVertexNormals = useMeshNormals;
+    Material::useTextures = useTextures;
+    Material::useNormalMaps = useNormalMaps;
+    Material::useGGXSampling = useGGXSampling;
 
     SceneParser sceneParser(inputFile.c_str());
     Camera *camera = sceneParser.getCamera();

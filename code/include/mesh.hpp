@@ -14,6 +14,10 @@
 class Mesh : public Object3D {
 
 public:
+    static bool useBVH;
+    static bool useVertexNormals;
+    static bool useTexCoords;
+
     Mesh(const char *filename, Material *m);
     Mesh(const char *filename, Material *m, const std::vector<std::string> &skipObjects,
          const std::vector<std::string> &skipMaterials);

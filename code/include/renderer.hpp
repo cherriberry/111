@@ -27,11 +27,13 @@ struct RenderOptions {
     bool openmp;
     bool postFilter;
     bool gammaCorrect;
+    bool dispersion;
+    bool jitter;
 
     RenderOptions()
             : mode(RenderMode::WHITTED), spp(1), maxDepth(8), seed(1), rrProb(0.8f),
               neeSamples(4), fireflyClamp(0.0f), apertureRadius(0.0f), focusDistance(6.0f),
-              openmp(false), postFilter(false), gammaCorrect(true) {}
+              openmp(false), postFilter(false), gammaCorrect(true), dispersion(true), jitter(true) {}
 };
 
 const char *renderModeName(RenderMode mode);
@@ -52,7 +54,7 @@ private:
 
     Vector3f estimateDirectLight(const Vector3f &hitPoint, const Vector3f &normal,
                                  const Vector3f &wo, Material *material,
-                                 std::mt19937 &rng) const;
+                                 const Vector3f &surfaceColor, std::mt19937 &rng) const;
     bool occluded(const Vector3f &origin, const Vector3f &direction, float maxDistance) const;
     Vector3f offsetPoint(const Vector3f &p, const Vector3f &normal, const Vector3f &direction) const;
     Vector3f toneMap(const Vector3f &color) const;
