@@ -403,8 +403,10 @@ int Mesh::buildBVHRecursive(int start, int end) {
                          return triangleCentroid(a)[axis] < triangleCentroid(b)[axis];
                      });
 
-    bvhNodes[nodeId].left = buildBVHRecursive(start, mid);
-    bvhNodes[nodeId].right = buildBVHRecursive(mid, end);
+    int leftChild = buildBVHRecursive(start, mid);
+    int rightChild = buildBVHRecursive(mid, end);
+    bvhNodes[nodeId].left = leftChild;
+    bvhNodes[nodeId].right = rightChild;
     return nodeId;
 }
 
@@ -416,9 +418,19 @@ bool Mesh::intersectBounds(const Bounds &b, const Ray &r, float tmin, float tmax
             mn -= 1e-4f;
             mx += 1e-4f;
         }
-        float invD = 1.0f / r.getDirection()[axis];
-        float t0 = (mn - r.getOrigin()[axis]) * invD;
-        float t1 = (mx - r.getOrigin()[axis]) * invD;
+
+        float dir = r.getDirection()[axis];
+        float origin = r.getOrigin()[axis];
+        if (std::fabs(dir) < 1e-8f) {
+            if (origin < mn || origin > mx) {
+                return false;
+            }
+            continue;
+        }
+
+        float invD = 1.0f / dir;
+        float t0 = (mn - origin) * invD;
+        float t1 = (mx - origin) * invD;
         if (invD < 0.0f) {
             std::swap(t0, t1);
         }

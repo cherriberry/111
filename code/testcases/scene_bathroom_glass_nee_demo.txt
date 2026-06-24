@@ -1,17 +1,17 @@
 PerspectiveCamera {
-    center 1.2 0.2 2.7
-    direction -3.1 0.5 -1.4
+    center 0.05 0.72 6.35
+    direction -0.07 -0.05 -0.5
     up 0 1 0
-    angle 42
-    width 160
-    height 110
+    angle 52
+    width 320
+    height 180
 }
 
 Lights {
     numLights 1
     PointLight {
-        position 0.5 1.6 2.4
-        color 1.2 1.15 1.05
+        position -0.9 1.75 1.1
+        color 1.8 1.7 1.55
     }
 }
 
@@ -47,9 +47,9 @@ Group {
     }
     MaterialIndex 2
     RectangleLight {
-        center 0.4 1.55 2.2
-        u 0.0 0.0 1.4
-        v 0.0 1.1 0.0
-        emission 10.0 9.5 8.6
+        center -0.85 1.65 0.85
+        u 0.65 0.0 0.0
+        v 0.0 0.45 0.0
+        emission 8.0 7.6 6.8
     }
 }
