@@ -1,0 +1,6 @@
+/home/cherriberry/Computer_Visual/PA1copy/code/build_pa1copy/CMakeFiles/PA1.dir
+/home/cherriberry/Computer_Visual/PA1copy/code/build_pa1copy/CMakeFiles/edit_cache.dir
+/home/cherriberry/Computer_Visual/PA1copy/code/build_pa1copy/CMakeFiles/rebuild_cache.dir
+/home/cherriberry/Computer_Visual/PA1copy/code/build_pa1copy/deps/vecmath/CMakeFiles/vecmath.dir
+/home/cherriberry/Computer_Visual/PA1copy/code/build_pa1copy/deps/vecmath/CMakeFiles/edit_cache.dir
+/home/cherriberry/Computer_Visual/PA1copy/code/build_pa1copy/deps/vecmath/CMakeFiles/rebuild_cache.dir
