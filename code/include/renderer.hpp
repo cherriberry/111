@@ -24,10 +24,6 @@ struct RenderOptions {
     float fireflyClamp;
     float apertureRadius;
     float focusDistance;
-    float shutterOpen;
-    float shutterClose;
-    bool useMIS;
-    bool useBRDFSampling;
     bool openmp;
     bool postFilter;
     bool gammaCorrect;
@@ -35,7 +31,6 @@ struct RenderOptions {
     RenderOptions()
             : mode(RenderMode::WHITTED), spp(1), maxDepth(8), seed(1), rrProb(0.8f),
               neeSamples(4), fireflyClamp(0.0f), apertureRadius(0.0f), focusDistance(6.0f),
-              shutterOpen(0.0f), shutterClose(0.0f), useMIS(true), useBRDFSampling(true),
               openmp(false), postFilter(false), gammaCorrect(true) {}
 };
 

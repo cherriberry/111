@@ -22,19 +22,21 @@ public:
     // Generate rays for each screen-space coordinate
     virtual Ray generateRay(const Vector2f &point) = 0;
     virtual Ray generateRay(const Vector2f &point, std::mt19937 &rng,
-                            float apertureRadius, float focusDistance,
-                            float shutterOpen, float shutterClose) {
+                            float apertureRadius, float focusDistance) {
         (void) rng;
         (void) apertureRadius;
         (void) focusDistance;
-        (void) shutterOpen;
-        (void) shutterClose;
         return generateRay(point);
     }
     virtual ~Camera() = default;
 
     int getWidth() const { return width; }
     int getHeight() const { return height; }
+
+    virtual void setResolution(int imgW, int imgH) {
+        width = imgW;
+        height = imgH;
+    }
 
 protected:
     // Extrinsic parameters
@@ -62,6 +64,12 @@ public:
         this->angle_x = angle * imgW / imgH;
     }
 
+    
+    void setResolution(int imgW, int imgH) override {
+        Camera::setResolution(imgW, imgH);
+        this->angle_x = angle_y * float(imgW) / float(imgH);
+    }
+
     Ray generateRay(const Vector2f &point) override {
         fx = tan(angle_x / 2) * 2 / width;
         fy = tan(angle_y / 2) * 2 / height;
@@ -70,13 +78,11 @@ public:
     }
 
     Ray generateRay(const Vector2f &point, std::mt19937 &rng,
-                    float apertureRadius, float focusDistance,
-                    float shutterOpen, float shutterClose) override {
+                    float apertureRadius, float focusDistance) override {
         std::uniform_real_distribution<float> dist(0.0f, 1.0f);
         Vector3f ray_dir = rayDirection(point).normalized();
-        float time = shutterOpen + (shutterClose - shutterOpen) * dist(rng);
         if (apertureRadius <= 0.0f) {
-            return Ray(center, ray_dir, time);
+            return Ray(center, ray_dir);
         }
 
         float r = apertureRadius * std::sqrt(dist(rng));
@@ -84,7 +90,7 @@ public:
         Vector3f lensOffset = horizontal * (r * std::cos(theta)) + up * (r * std::sin(theta));
         Vector3f focusPoint = center + ray_dir * focusDistance;
         Vector3f origin = center + lensOffset;
-        return Ray(origin, (focusPoint - origin).normalized(), time);
+        return Ray(origin, (focusPoint - origin).normalized());
     }
 
 private:
@@ -94,5 +100,4 @@ private:
         return direction + horizontal * (point.x() - width / 2) * fx + up * (point.y() - height / 2) * fy;
     }
 };
-
 #endif //CAMERA_H

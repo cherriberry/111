@@ -68,8 +68,7 @@ void Renderer::render(Image &image) {
                 float dx = samples == 1 ? 0.5f : dist(rng);
                 float dy = samples == 1 ? 0.5f : dist(rng);
                 Ray ray = camera->generateRay(Vector2f(x + dx, y + dy), rng,
-                                              options.apertureRadius, options.focusDistance,
-                                              options.shutterOpen, options.shutterClose);
+                                              options.apertureRadius, options.focusDistance);
 
                 if (options.mode == RenderMode::RAYCAST) {
                     color += traceRaycast(ray);
@@ -140,7 +139,7 @@ Vector3f Renderer::traceWhitted(const Ray &ray, int depth) const {
         Vector3f weight = material->getSpecularColor().squaredLength() > 0
                           ? material->getSpecularColor()
                           : material->getDiffuseColor();
-        return weight * traceWhitted(Ray(origin, reflected, ray.getTime()), depth + 1);
+        return weight * traceWhitted(Ray(origin, reflected), depth + 1);
     }
 
     if (material->getType() == MaterialType::GLASS) {
@@ -154,7 +153,7 @@ Vector3f Renderer::traceWhitted(const Ray &ray, int depth) const {
         Vector3f weight = material->getSpecularColor().squaredLength() > 0
                           ? material->getSpecularColor()
                           : Vector3f(1.0f, 1.0f, 1.0f);
-        return weight * traceWhitted(Ray(origin, direction, ray.getTime()), depth + 1);
+        return weight * traceWhitted(Ray(origin, direction), depth + 1);
     }
 
     Vector3f color = Vector3f::ZERO;
@@ -216,7 +215,7 @@ Vector3f Renderer::tracePath(const Ray &ray, int depth, std::mt19937 &rng,
             }
             dir.normalize();
             Vector3f origin = offsetPoint(hitPoint, n, dir);
-            return tracePath(Ray(origin, dir, ray.getTime()), depth + 1, rng, true, spectralChannel);
+            return tracePath(Ray(origin, dir), depth + 1, rng, true, spectralChannel);
         }
         Vector3f result = Vector3f::ZERO;
         for (int channel = 0; channel < 3; ++channel) {
@@ -226,14 +225,14 @@ Vector3f Renderer::tracePath(const Ray &ray, int depth, std::mt19937 &rng,
             }
             dir.normalize();
             Vector3f origin = offsetPoint(hitPoint, n, dir);
-            Vector3f incoming = tracePath(Ray(origin, dir, ray.getTime()), depth + 1, rng, true, channel);
+            Vector3f incoming = tracePath(Ray(origin, dir), depth + 1, rng, true, channel);
             result[channel] = incoming[channel];
         }
         return result;
     }
 
     std::uniform_real_distribution<float> dist(0.0f, 1.0f);
-    BSDFSample sample = material->sampleBSDF(wo, normal, rng, options.useBRDFSampling);
+    BSDFSample sample = material->sampleBSDF(wo, normal, rng);
     if (!sample.valid || sample.weight.squaredLength() <= 0.0f) {
         return radiance;
     }
@@ -247,7 +246,7 @@ Vector3f Renderer::tracePath(const Ray &ray, int depth, std::mt19937 &rng,
     }
 
     Vector3f origin = offsetPoint(hitPoint, n, sample.direction);
-    Vector3f incoming = tracePath(Ray(origin, sample.direction, ray.getTime()), depth + 1, rng, sample.delta, spectralChannel);
+    Vector3f incoming = tracePath(Ray(origin, sample.direction), depth + 1, rng, sample.delta, spectralChannel);
     radiance += sample.weight * incoming / rr;
     return radiance;
 }
@@ -289,14 +288,9 @@ Vector3f Renderer::estimateDirectLight(const Vector3f &hitPoint, const Vector3f 
 
         float selectPdf = 1.0f / static_cast<float>(emitters.size());
         float lightPdf = lightSample.pdfArea * selectPdf * distance2 / std::max(1e-6f, cosLight);
-        float misWeight = 1.0f;
-        if (options.useMIS) {
-            float brdfPdf = material->pdfBRDF(wi, wo, normal);
-            misWeight = lightPdf / (lightPdf + brdfPdf + 1e-7f);
-        }
         Vector3f brdf = material->evaluateBRDF(wi, wo, normal);
         Vector3f emission = lightSample.material->getEmission();
-        sum += emission * brdf * (cosSurface / (lightPdf + 1e-7f)) * misWeight;
+        sum += emission * brdf * (cosSurface / (lightPdf + 1e-7f));
     }
     return sum / float(sampleCount);
 }

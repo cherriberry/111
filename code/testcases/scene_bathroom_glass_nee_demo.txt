@@ -1,0 +1,55 @@
+PerspectiveCamera {
+    center 1.2 0.2 2.7
+    direction -3.1 0.5 -1.4
+    up 0 1 0
+    angle 42
+    width 160
+    height 110
+}
+
+Lights {
+    numLights 1
+    PointLight {
+        position 0.5 1.6 2.4
+        color 1.2 1.15 1.05
+    }
+}
+
+Background {
+    color 0.02 0.022 0.026
+}
+
+Materials {
+    numMaterials 4
+    Material { type diffuse diffuseColor 0.8 0.8 0.8 }
+    Material { type glass diffuseColor 1 1 1 specularColor 0.98 0.99 1.0 ior 1.50 dispersion 0.003 }
+    Material { type diffuse diffuseColor 0.45 0.47 0.50 }
+    Material { type diffuse diffuseColor 0.72 0.70 0.66 }
+}
+
+Group {
+    numObjects 3
+    MaterialIndex 0
+    Transform {
+        Translate 0 -2.0 0
+        UniformScale 0.16
+        TriangleMesh {
+            obj_file ../salle_de_bain/salle_de_bain.obj
+            skip_object Wall
+            skip_mtl Wall
+            skip_mtl WoodFloor
+        }
+    }
+    MaterialIndex 1
+    Sphere {
+        center 0.38 -0.66 1.95
+        radius 0.20
+    }
+    MaterialIndex 2
+    RectangleLight {
+        center 0.4 1.55 2.2
+        u 0.0 0.0 1.4
+        v 0.0 1.1 0.0
+        emission 10.0 9.5 8.6
+    }
+}

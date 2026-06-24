@@ -18,7 +18,7 @@ class Transform : public Object3D {
 public:
     Transform() {}
 
-    Transform(const Matrix4f &m, Object3D *obj, const Vector3f &velocity = Vector3f::ZERO) : o(obj), velocity(velocity) {
+    Transform(const Matrix4f &m, Object3D *obj) : o(obj) {
         transform = m.inverse();
     }
 
@@ -26,13 +26,25 @@ public:
     }
 
     virtual bool intersect(const Ray &r, Hit &h, float tmin) {
-        Vector3f motionOrigin = r.getOrigin() - velocity * r.getTime();
-        Vector3f trSource = transformPoint(transform, motionOrigin);
+        Vector3f trSource = transformPoint(transform, r.getOrigin());
         Vector3f trDirection = transformDirection(transform, r.getDirection());
         Ray tr(trSource, trDirection);
-        bool inter = o->intersect(tr, h, tmin);
+        Hit localHit;
+        bool inter = o->intersect(tr, localHit, tmin);
         if (inter) {
-            h.set(h.getT(), h.getMaterial(), transformDirection(transform.transposed(), h.getNormal()).normalized());
+            Vector3f localPoint = tr.pointAtParameter(localHit.getT());
+            Vector3f worldPoint = transformPoint(transform.inverse(), localPoint);
+            float worldT = Vector3f::dot(worldPoint - r.getOrigin(), r.getDirection()) /
+                           std::max(1e-8f, r.getDirection().squaredLength());
+            if (worldT < tmin || worldT > h.getT()) {
+                return false;
+            }
+            Vector3f worldNormal = transformDirection(transform.transposed(), localHit.getNormal()).normalized();
+            if (localHit.getHasTexCoord()) {
+                h.set(worldT, localHit.getMaterial(), worldNormal, localHit.getTexCoord());
+            } else {
+                h.set(worldT, localHit.getMaterial(), worldNormal);
+            }
         }
         return inter;
     }
@@ -40,7 +52,6 @@ public:
 protected:
     Object3D *o; //un-transformed object
     Matrix4f transform;
-    Vector3f velocity;
 };
 
 #endif //TRANSFORM_H

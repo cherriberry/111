@@ -2,6 +2,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <cmath>
+#include <string>
 
 #include "scene_parser.hpp"
 #include "camera.hpp"
@@ -511,17 +512,30 @@ Droplet *SceneParser::parseDroplet() {
 Mesh *SceneParser::parseTriangleMesh() {
     char token[MAX_PARSER_TOKEN_LENGTH];
     char filename[MAX_PARSER_TOKEN_LENGTH];
+    std::vector<std::string> skipObjects;
+    std::vector<std::string> skipMaterials;
+    filename[0] = 0;
     // get the filename
     getToken(token);
     assert (!strcmp(token, "{"));
-    getToken(token);
-    assert (!strcmp(token, "obj_file"));
-    getToken(filename);
-    getToken(token);
-    assert (!strcmp(token, "}"));
+    while (true) {
+        getToken(token);
+        if (!strcmp(token, "obj_file")) {
+            getToken(filename);
+        } else if (!strcmp(token, "skip_object")) {
+            getToken(token);
+            skipObjects.emplace_back(token);
+        } else if (!strcmp(token, "skip_mtl") || !strcmp(token, "skip_material")) {
+            getToken(token);
+            skipMaterials.emplace_back(token);
+        } else {
+            assert (!strcmp(token, "}"));
+            break;
+        }
+    }
     const char *ext = &filename[strlen(filename) - 4];
     assert(!strcmp(ext, ".obj"));
-    Mesh *answer = new Mesh(filename, current_material);
+    Mesh *answer = new Mesh(filename, current_material, skipObjects, skipMaterials);
 
     return answer;
 }
@@ -530,7 +544,6 @@ Mesh *SceneParser::parseTriangleMesh() {
 Transform *SceneParser::parseTransform() {
     char token[MAX_PARSER_TOKEN_LENGTH];
     Matrix4f matrix = Matrix4f::identity();
-    Vector3f velocity = Vector3f::ZERO;
     Object3D *object = nullptr;
     getToken(token);
     assert (!strcmp(token, "{"));
@@ -548,8 +561,6 @@ Transform *SceneParser::parseTransform() {
             matrix = matrix * Matrix4f::uniformScaling(s);
         } else if (!strcmp(token, "Translate")) {
             matrix = matrix * Matrix4f::translation(readVector3f());
-        } else if (!strcmp(token, "Velocity")) {
-            velocity = readVector3f();
         } else if (!strcmp(token, "XRotate")) {
             matrix = matrix * Matrix4f::rotateX(DegreesToRadians(readFloat()));
         } else if (!strcmp(token, "YRotate")) {
@@ -590,7 +601,7 @@ Transform *SceneParser::parseTransform() {
     assert(object != nullptr);
     getToken(token);
     assert (!strcmp(token, "}"));
-    return new Transform(matrix, object, velocity);
+    return new Transform(matrix, object);
 }
 
 // ====================================================================

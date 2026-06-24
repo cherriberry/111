@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 
 #include "scene_parser.hpp"
@@ -32,10 +33,7 @@ RenderOptions makeInternalRenderOptions(const string &inputFile, const string &o
     options.fireflyClamp = 4.0f;
     options.apertureRadius = 0.0f;
     options.focusDistance = 6.0f;
-    options.shutterOpen = 0.0f;
-    options.shutterClose = 0.0f;
-    options.useMIS = true;
-    options.useBRDFSampling = true;
+    
     options.openmp = true;
     options.postFilter = true;
     options.gammaCorrect = true;
@@ -92,28 +90,135 @@ RenderOptions makeInternalRenderOptions(const string &inputFile, const string &o
         return options;
     }
 
+        if (contains(outputFile, "brdf_compare") || contains(inputFile, "scene_brdf_roughness_compare")) {
+        options.mode = RenderMode::PATH_NEE;
+        options.spp = 128;
+        options.maxDepth = 8;
+        options.seed = 13;
+        options.neeSamples = 8;
+        options.fireflyClamp = 8.0f;
+        options.openmp = true;
+        options.postFilter = false;
+        return options;
+    }
+
+
     return options;
+}
+
+
+void printUsage() {
+    cout << "Usage: ./PA1 <input scene file> <output bmp file> [options]" << endl;
+    cout << "Options:" << endl;
+    cout << "  --mode raycast|whitted|path|path_nee" << endl;
+    cout << "  --width <pixels> --height <pixels>" << endl;
+    cout << "  --spp <samples> --max-depth <bounces> --seed <value>" << endl;
+    cout << "  --nee-samples <samples> --firefly-clamp <value>" << endl;
+    cout << "  --openmp 0|1 --post-filter 0|1 --gamma 0|1" << endl;
+    cout << "  --mis 0|1 --brdf-sampling 0|1" << endl;
+}
+
+bool parseMode(const string &value, RenderMode &mode) {
+    if (value == "raycast") {
+        mode = RenderMode::RAYCAST;
+    } else if (value == "whitted") {
+        mode = RenderMode::WHITTED;
+    } else if (value == "path" || value == "path_no_nee") {
+        mode = RenderMode::PATH;
+    } else if (value == "path_nee" || value == "nee") {
+        mode = RenderMode::PATH_NEE;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool parseBool(const string &value) {
+    return value == "1" || value == "true" || value == "on" || value == "yes";
 }
 
 }
 
 int main(int argc, char *argv[]) {
-    if (argc != 3) {
-        cout << "Usage: ./PA1 <input scene file> <output bmp/tga file>" << endl;
-        cout << "All rendering parameters are fixed inside code/src/main.cpp." << endl;
+    if (argc < 3) {
+        printUsage();
         return 1;
     }
     string inputFile = argv[1];
-    string outputFile = argv[2];  // only bmp is allowed.
+    string outputFile = argv[2];
 
     RenderOptions options = makeInternalRenderOptions(inputFile, outputFile);
+    int overrideWidth = 0;
+    int overrideHeight = 0;
+
+    for (int i = 3; i < argc; ++i) {
+        string key = argv[i];
+        if (key == "--help" || key == "-h") {
+            printUsage();
+            return 0;
+        }
+        if (i + 1 >= argc) {
+            cout << "Missing value for option: " << key << endl;
+            return 1;
+        }
+        string value = argv[++i];
+        if (key == "--mode") {
+            if (!parseMode(value, options.mode)) {
+                cout << "Unknown render mode: " << value << endl;
+                return 1;
+            }
+        } else if (key == "--width") {
+            overrideWidth = atoi(value.c_str());
+        } else if (key == "--height") {
+            overrideHeight = atoi(value.c_str());
+        } else if (key == "--spp") {
+            options.spp = atoi(value.c_str());
+        } else if (key == "--max-depth") {
+            options.maxDepth = atoi(value.c_str());
+        } else if (key == "--seed") {
+            options.seed = static_cast<unsigned int>(strtoul(value.c_str(), nullptr, 10));
+        } else if (key == "--rr-prob") {
+            options.rrProb = static_cast<float>(atof(value.c_str()));
+        } else if (key == "--nee-samples") {
+            options.neeSamples = atoi(value.c_str());
+        } else if (key == "--firefly-clamp") {
+            options.fireflyClamp = static_cast<float>(atof(value.c_str()));
+        } else if (key == "--aperture") {
+            options.apertureRadius = static_cast<float>(atof(value.c_str()));
+        } else if (key == "--focus") {
+            options.focusDistance = static_cast<float>(atof(value.c_str()));
+        }else if (key == "--openmp") {
+            options.openmp = parseBool(value);
+        } else if (key == "--post-filter") {
+            options.postFilter = parseBool(value);
+        } else if (key == "--gamma") {
+            options.gammaCorrect = parseBool(value);
+        } else {
+            cout << "Unknown option: " << key << endl;
+            return 1;
+        }
+    }
+
+    if (options.spp < 1 || options.maxDepth < 1 || options.neeSamples < 1) {
+        cout << "spp, max-depth, and nee-samples must be positive." << endl;
+        return 1;
+    }
 
     SceneParser sceneParser(inputFile.c_str());
     Camera *camera = sceneParser.getCamera();
+    if ((overrideWidth > 0) != (overrideHeight > 0)) {
+        cout << "Both --width and --height must be specified together." << endl;
+        return 1;
+    }
+    if (overrideWidth > 0 && overrideHeight > 0) {
+        camera->setResolution(overrideWidth, overrideHeight);
+    }
+
     Image *image = new Image(camera->getWidth(), camera->getHeight());
     image->SetAllPixels(Vector3f::ZERO);
 
     cout << "Rendering mode=" << renderModeName(options.mode)
+         << " resolution=" << camera->getWidth() << "x" << camera->getHeight()
          << " spp=" << options.spp
          << " maxDepth=" << options.maxDepth
          << " neeSamples=" << options.neeSamples
@@ -121,7 +226,7 @@ int main(int argc, char *argv[]) {
          << " focus=" << options.focusDistance << endl;
     Renderer renderer(&sceneParser, options);
     renderer.render(*image);
-    
+
     image->SaveImage(outputFile.c_str());
     delete image;
     cout << "Saved " << outputFile << endl;

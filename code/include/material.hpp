@@ -137,6 +137,9 @@ public:
     }
 
     Vector3f evaluateBRDF(const Vector3f &wi, const Vector3f &wo, const Vector3f &normal) const {
+        if (wi.squaredLength() < 1e-8f || wo.squaredLength() < 1e-8f) {
+            return Vector3f::ZERO;
+        }
         Vector3f n = faceForward(normal.normalized(), wo);
         float cos_i = Vector3f::dot(n, wi.normalized());
         if (cos_i <= 0) {
@@ -207,13 +210,16 @@ public:
     }
 
     float pdfBRDF(const Vector3f &wi, const Vector3f &wo, const Vector3f &normal) const {
+        if (wi.squaredLength() < 1e-8f || wo.squaredLength() < 1e-8f) {
+            return 0.0f;
+        }
         Vector3f n = faceForward(normal.normalized(), wo);
         float cos_i = std::max(0.0f, Vector3f::dot(n, wi.normalized()));
         if (cos_i <= 0.0f) {
             return 0.0f;
         }
         if (type == MaterialType::DIFFUSE) {
-            return cos_i / float(M_PI);
+            return 1.0f / (2.0f * float(M_PI));
         }
         if (type == MaterialType::GLOSSY) {
             Vector3f v = wo.normalized();
@@ -229,15 +235,12 @@ public:
             float alpha2 = alpha * alpha;
             float denom = ndoth * ndoth * (alpha2 - 1.0f) + 1.0f;
             float D = alpha2 / (float(M_PI) * denom * denom + 1e-7f);
-            float ggxPdf = D * ndoth / (4.0f * vdoth);
-            float cosinePdf = cos_i / float(M_PI);
-            return 0.5f * ggxPdf + 0.5f * cosinePdf;
+            return D * ndoth / (4.0f * vdoth);
         }
         return 0.0f;
     }
 
-    BSDFSample sampleBSDF(const Vector3f &wo, const Vector3f &normal, std::mt19937 &rng,
-                          bool useBRDFSampling = true) const {
+    BSDFSample sampleBSDF(const Vector3f &wo, const Vector3f &normal, std::mt19937 &rng) const {
         BSDFSample sample;
         Vector3f rawNormal = normal.normalized();
         Vector3f n = faceForward(rawNormal, wo);
@@ -263,7 +266,7 @@ public:
             return sample;
         }
         if (type == MaterialType::DIFFUSE) {
-            sample.direction = cosineSampleHemisphere(n, rng);
+            sample.direction = uniformSampleHemisphere(n, rng);
             sample.pdf = pdfBRDF(sample.direction, wo, n);
             if (sample.pdf <= 1e-7f) {
                 return sample;
@@ -275,11 +278,9 @@ public:
             return sample;
         }
         if (type == MaterialType::GLOSSY) {
-            std::uniform_real_distribution<float> dist(0.0f, 1.0f);
-            if (useBRDFSampling && dist(rng) < 0.5f) {
-                sample.direction = sampleGGXReflection(wo, n, rng);
-            } else {
-                sample.direction = cosineSampleHemisphere(n, rng);
+            sample.direction = sampleGGXReflection(wo, n, rng);
+            if (sample.direction.squaredLength() < 1e-8f) {
+                return sample;
             }
             sample.pdf = pdfBRDF(sample.direction, wo, n);
             if (sample.pdf <= 1e-7f) {
@@ -322,15 +323,15 @@ public:
         return Vector3f::dot(normal, wo) < 0 ? -normal : normal;
     }
 
-    static Vector3f cosineSampleHemisphere(const Vector3f &normal, std::mt19937 &rng) {
+    static Vector3f uniformSampleHemisphere(const Vector3f &normal, std::mt19937 &rng) {
         std::uniform_real_distribution<float> dist(0.0f, 1.0f);
         float r1 = dist(rng);
         float r2 = dist(rng);
         float phi = 2.0f * float(M_PI) * r1;
-        float r = std::sqrt(r2);
+        float z = r2;
+        float r = std::sqrt(std::max(0.0f, 1.0f - z * z));
         float x = r * std::cos(phi);
         float y = r * std::sin(phi);
-        float z = std::sqrt(std::max(0.0f, 1.0f - r2));
 
         Vector3f n = normal.normalized();
         Vector3f helper = std::fabs(n.x()) > 0.9f ? Vector3f(0, 1, 0) : Vector3f(1, 0, 0);
@@ -341,27 +342,29 @@ public:
 
     Vector3f sampleGGXReflection(const Vector3f &wo, const Vector3f &normal, std::mt19937 &rng) const {
         std::uniform_real_distribution<float> dist(0.0f, 1.0f);
-        float u1 = std::max(1e-6f, dist(rng));
-        float u2 = dist(rng);
-        float alpha = roughness * roughness;
-        float tan2Theta = alpha * alpha * u1 / std::max(1e-6f, 1.0f - u1);
-        float cosTheta = 1.0f / std::sqrt(1.0f + tan2Theta);
-        float sinTheta = std::sqrt(std::max(0.0f, 1.0f - cosTheta * cosTheta));
-        float phi = 2.0f * float(M_PI) * u2;
-
         Vector3f n = normal.normalized();
         Vector3f helper = std::fabs(n.x()) > 0.9f ? Vector3f(0, 1, 0) : Vector3f(1, 0, 0);
         Vector3f tangent = Vector3f::cross(helper, n).normalized();
         Vector3f bitangent = Vector3f::cross(n, tangent).normalized();
-        Vector3f h = (tangent * (sinTheta * std::cos(phi)) +
-                      bitangent * (sinTheta * std::sin(phi)) +
-                      n * cosTheta).normalized();
-        Vector3f incident = -wo.normalized();
-        Vector3f reflected = reflect(incident, h).normalized();
-        if (Vector3f::dot(reflected, n) <= 0.0f) {
-            return cosineSampleHemisphere(n, rng);
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            float u1 = std::max(1e-6f, dist(rng));
+            float u2 = dist(rng);
+            float alpha = roughness * roughness;
+            float tan2Theta = alpha * alpha * u1 / std::max(1e-6f, 1.0f - u1);
+            float cosTheta = 1.0f / std::sqrt(1.0f + tan2Theta);
+            float sinTheta = std::sqrt(std::max(0.0f, 1.0f - cosTheta * cosTheta));
+            float phi = 2.0f * float(M_PI) * u2;
+
+            Vector3f h = (tangent * (sinTheta * std::cos(phi)) +
+                          bitangent * (sinTheta * std::sin(phi)) +
+                          n * cosTheta).normalized();
+            Vector3f incident = -wo.normalized();
+            Vector3f reflected = reflect(incident, h).normalized();
+            if (Vector3f::dot(reflected, n) > 0.0f) {
+                return reflected;
+            }
         }
-        return reflected;
+        return Vector3f::ZERO;
     }
 
 protected:

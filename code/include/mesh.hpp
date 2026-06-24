@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <vector>
+#include <string>
+#include <unordered_map>
 #include "object3d.hpp"
 #include "triangle.hpp"
 #include "Vector2f.h"
@@ -13,12 +15,16 @@ class Mesh : public Object3D {
 
 public:
     Mesh(const char *filename, Material *m);
+    Mesh(const char *filename, Material *m, const std::vector<std::string> &skipObjects,
+         const std::vector<std::string> &skipMaterials);
+    ~Mesh() override;
 
     struct TriangleIndex {
         TriangleIndex() {
             x[0] = 0; x[1] = 0; x[2] = 0;
             tex[0] = tex[1] = tex[2] = -1;
             normal[0] = normal[1] = normal[2] = -1;
+            material = -1;
         }
         int &operator[](const int i) { return x[i]; }
         const int &operator[](const int i) const { return x[i]; }
@@ -26,6 +32,7 @@ public:
         int x[3]{};
         int tex[3]{};
         int normal[3]{};
+        int material;
     };
 
     std::vector<Vector3f> v;
@@ -74,9 +81,15 @@ private:
     Triangle makeTriangle(int triId) const;
     Bounds triangleBounds(int triId) const;
     Vector3f triangleCentroid(int triId) const;
+    int materialIndexForName(const std::string &name);
+    void loadMaterialLibrary(const std::string &objFilename, const std::string &mtlFilename);
 
     std::vector<int> triOrder;
     std::vector<BVHNode> bvhNodes;
+    std::vector<Material *> meshMaterials;
+    std::unordered_map<std::string, int> materialNameToIndex;
+    std::vector<std::string> skipObjectNames;
+    std::vector<std::string> skipMaterialNames;
 };
 
 #endif
