@@ -452,6 +452,11 @@ RectangleLight *SceneParser::parseRectangleLight() {
     Vector3f v(0, 0, 1);
     Vector3f emission(8, 8, 8);
     bool visible = true;
+    bool hasSampleBounds = false;
+    float sampleMinU = -0.5f;
+    float sampleMaxU = 0.5f;
+    float sampleMinV = -0.5f;
+    float sampleMaxV = 0.5f;
     getToken(token);
     assert (!strcmp(token, "{"));
     while (true) {
@@ -466,6 +471,12 @@ RectangleLight *SceneParser::parseRectangleLight() {
             emission = readVector3f();
         } else if (!strcmp(token, "visible")) {
             visible = readInt() != 0;
+        } else if (!strcmp(token, "sampleBounds")) {
+            sampleMinU = readFloat();
+            sampleMaxU = readFloat();
+            sampleMinV = readFloat();
+            sampleMaxV = readFloat();
+            hasSampleBounds = true;
         } else {
             assert (!strcmp(token, "}"));
             break;
@@ -475,7 +486,11 @@ RectangleLight *SceneParser::parseRectangleLight() {
     lightMaterial->setType(MaterialType::EMISSIVE);
     lightMaterial->setEmission(emission);
     owned_materials.push_back(lightMaterial);
-    return new RectangleLight(center, u, v, lightMaterial, visible);
+    auto *light = new RectangleLight(center, u, v, lightMaterial, visible);
+    if (hasSampleBounds) {
+        light->setSampleBounds(sampleMinU, sampleMaxU, sampleMinV, sampleMaxV);
+    }
+    return light;
 }
 
 Droplet *SceneParser::parseDroplet() {

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <random>
 #include <vector>
 #ifdef _OPENMP
 #include <omp.h>
@@ -42,6 +43,8 @@ const char *renderModeName(RenderMode mode) {
             return "path";
         case RenderMode::PATH_NEE:
             return "path_nee";
+        case RenderMode::BDPT:
+            return "bdpt";
     }
     return "unknown";
 }
@@ -78,6 +81,8 @@ void Renderer::render(Image &image) {
                     color += traceRaycast(ray);
                 } else if (options.mode == RenderMode::WHITTED) {
                     color += traceWhitted(ray, 0);
+                } else if (options.mode == RenderMode::BDPT) {
+                    color += traceBDPT(ray, rng);
                 } else {
                     color += tracePath(ray, 0, rng, true);
                 }
@@ -256,6 +261,181 @@ Vector3f Renderer::tracePath(const Ray &ray, int depth, std::mt19937 &rng,
     return radiance;
 }
 
+Vector3f Renderer::traceBDPT(const Ray &ray, std::mt19937 &rng) const {
+    if (emitters.empty()) {
+        return tracePath(ray, 0, rng, true);
+    }
+
+    std::vector<BDPTVertex> cameraPath;
+    generateCameraSubpath(ray, rng, cameraPath);
+    if (cameraPath.empty()) {
+        return scene->getBackgroundColor();
+    }
+
+    Vector3f radiance = Vector3f::ZERO;
+    if (cameraPath[0].emissive && cameraPath[0].material != nullptr) {
+        radiance += cameraPath[0].beta * cameraPath[0].material->getEmission();
+    }
+
+    for (int ci = 0; ci < static_cast<int>(cameraPath.size()); ++ci) {
+        const BDPTVertex &cv = cameraPath[ci];
+        if (cv.material == nullptr || cv.delta || cv.emissive) {
+            continue;
+        }
+        radiance += connectToLight(cv, ci + 1, rng);
+    }
+
+    int lightPathCount = std::max(1, options.neeSamples);
+    Vector3f lightConnections = Vector3f::ZERO;
+    for (int lp = 0; lp < lightPathCount; ++lp) {
+        std::vector<BDPTVertex> lightPath;
+        generateLightSubpath(rng, lightPath);
+        for (int ci = 0; ci < static_cast<int>(cameraPath.size()); ++ci) {
+            const BDPTVertex &cv = cameraPath[ci];
+            if (cv.material == nullptr || cv.delta || cv.emissive) {
+                continue;
+            }
+            for (int li = 0; li < static_cast<int>(lightPath.size()); ++li) {
+                const BDPTVertex &lv = lightPath[li];
+                if (lv.material == nullptr || lv.delta || lv.emissive) {
+                    continue;
+                }
+                lightConnections += connectVertices(cv, ci + 1, lv, li + 1);
+            }
+        }
+    }
+    return radiance + lightConnections / float(lightPathCount);
+}
+
+void Renderer::generateCameraSubpath(const Ray &ray, std::mt19937 &rng,
+                                     std::vector<BDPTVertex> &vertices) const {
+    vertices.clear();
+    Ray current = ray;
+    Vector3f beta(1.0f, 1.0f, 1.0f);
+    std::uniform_real_distribution<float> dist(0.0f, 1.0f);
+
+    for (int depth = 0; depth < options.maxDepth; ++depth) {
+        Hit hit;
+        if (!scene->getGroup()->intersect(current, hit, kEps)) {
+            break;
+        }
+
+        Material *material = hit.getMaterial();
+        Vector3f hitPoint = current.pointAtParameter(hit.getT());
+        Vector3f wo = -current.getDirection().normalized();
+        Vector3f normal = material->shadeNormal(hit).normalized();
+        Vector3f n = Material::faceForward(normal, wo);
+        Vector3f surfaceColor = material->diffuseAt(hit);
+
+        BDPTVertex vertex;
+        vertex.position = hitPoint;
+        vertex.normal = n;
+        vertex.prevDir = wo;
+        vertex.beta = beta;
+        vertex.surfaceColor = surfaceColor;
+        vertex.material = material;
+        vertex.delta = material->isDelta();
+        vertex.emissive = material->isEmissive();
+        vertices.push_back(vertex);
+
+        if (material->isEmissive()) {
+            break;
+        }
+
+        BSDFSample sample = material->sampleBSDF(wo, normal, surfaceColor, rng);
+        if (!sample.valid || sample.weight.squaredLength() <= 0.0f) {
+            break;
+        }
+
+        beta = beta * sample.weight;
+        float rr = 1.0f;
+        if (depth >= 3) {
+            rr = std::max(0.05f, std::min(0.95f, options.rrProb > 0.0f ? options.rrProb : maxComponent(beta)));
+            if (dist(rng) > rr) {
+                break;
+            }
+            beta = beta / rr;
+        }
+
+        Vector3f origin = offsetPoint(hitPoint, n, sample.direction);
+        current = Ray(origin, sample.direction.normalized());
+    }
+}
+
+void Renderer::generateLightSubpath(std::mt19937 &rng, std::vector<BDPTVertex> &vertices) const {
+    vertices.clear();
+    if (emitters.empty()) {
+        return;
+    }
+
+    std::uniform_real_distribution<float> dist(0.0f, 1.0f);
+    std::uniform_int_distribution<int> emitterDist(0, static_cast<int>(emitters.size()) - 1);
+    Object3D *emitter = emitters[emitterDist(rng)];
+    SurfaceSample lightSample = emitter->sampleSurface(rng);
+    if (!lightSample.valid || lightSample.pdfArea <= 0.0f || lightSample.material == nullptr) {
+        return;
+    }
+
+    float selectPdf = 1.0f / static_cast<float>(emitters.size());
+    Vector3f n = lightSample.normal.normalized();
+    Vector3f dir = Material::uniformSampleHemisphere(n, rng);
+    float dirPdf = 1.0f / (2.0f * float(M_PI));
+    float cosLight = std::max(0.0f, Vector3f::dot(n, dir));
+    if (cosLight <= 0.0f) {
+        return;
+    }
+
+    Vector3f beta = lightSample.material->getEmission() * (cosLight / (lightSample.pdfArea * selectPdf * dirPdf + 1e-7f));
+    Ray current(offsetPoint(lightSample.position, n, dir), dir);
+
+    for (int depth = 0; depth + 1 < options.maxDepth; ++depth) {
+        Hit hit;
+        if (!scene->getGroup()->intersect(current, hit, kEps)) {
+            break;
+        }
+
+        Material *material = hit.getMaterial();
+        Vector3f hitPoint = current.pointAtParameter(hit.getT());
+        Vector3f wo = -current.getDirection().normalized();
+        Vector3f normal = material->shadeNormal(hit).normalized();
+        Vector3f orientedNormal = Material::faceForward(normal, wo);
+        Vector3f surfaceColor = material->diffuseAt(hit);
+
+        BDPTVertex vertex;
+        vertex.position = hitPoint;
+        vertex.normal = orientedNormal;
+        vertex.prevDir = wo;
+        vertex.beta = beta;
+        vertex.surfaceColor = surfaceColor;
+        vertex.material = material;
+        vertex.delta = material->isDelta();
+        vertex.emissive = material->isEmissive();
+        vertices.push_back(vertex);
+
+        if (material->isEmissive()) {
+            break;
+        }
+
+        BSDFSample sample = material->sampleBSDF(wo, normal, surfaceColor, rng);
+        if (!sample.valid || sample.weight.squaredLength() <= 0.0f) {
+            break;
+        }
+
+        beta = beta * sample.weight;
+        float rr = 1.0f;
+        if (depth >= 3) {
+            rr = std::max(0.05f, std::min(0.95f, options.rrProb > 0.0f ? options.rrProb : maxComponent(beta)));
+            if (dist(rng) > rr) {
+                break;
+            }
+            beta = beta / rr;
+        }
+
+        Vector3f origin = offsetPoint(hitPoint, orientedNormal, sample.direction);
+        current = Ray(origin, sample.direction.normalized());
+    }
+}
+
 Vector3f Renderer::estimateDirectLight(const Vector3f &hitPoint, const Vector3f &normal,
                                        const Vector3f &wo, Material *material,
                                        const Vector3f &surfaceColor, std::mt19937 &rng) const {
@@ -298,6 +478,136 @@ Vector3f Renderer::estimateDirectLight(const Vector3f &hitPoint, const Vector3f 
         sum += emission * brdf * (cosSurface / (lightPdf + 1e-7f));
     }
     return sum / float(sampleCount);
+}
+
+Vector3f Renderer::connectToLight(const BDPTVertex &vertex, int cameraDepth,
+                                  std::mt19937 &rng) const {
+    if (emitters.empty() || vertex.material == nullptr) {
+        return Vector3f::ZERO;
+    }
+
+    Vector3f sum = Vector3f::ZERO;
+    int sampleCount = std::max(1, options.neeSamples);
+    std::uniform_int_distribution<int> emitterDist(0, static_cast<int>(emitters.size()) - 1);
+    for (int i = 0; i < sampleCount; ++i) {
+        Object3D *emitter = emitters[emitterDist(rng)];
+        SurfaceSample lightSample = emitter->sampleSurface(rng);
+        if (!lightSample.valid || lightSample.pdfArea <= 0.0f || lightSample.material == nullptr) {
+            continue;
+        }
+
+        Vector3f toLight = lightSample.position - vertex.position;
+        float distance2 = toLight.squaredLength();
+        if (distance2 <= 1e-8f) {
+            continue;
+        }
+        float distance = std::sqrt(distance2);
+        Vector3f wi = toLight / distance;
+        float cosSurface = std::max(0.0f, Vector3f::dot(vertex.normal, wi));
+        float cosLight = std::max(0.0f, Vector3f::dot(lightSample.normal.normalized(), -wi));
+        if (cosSurface <= 0.0f || cosLight <= 0.0f) {
+            continue;
+        }
+
+        Vector3f origin = offsetPoint(vertex.position, vertex.normal, wi);
+        Vector3f tr = visibilityTransmittance(origin, wi, std::max(0.0f, distance - 10.0f * kEps));
+        if (tr.squaredLength() <= 1e-8f) {
+            continue;
+        }
+
+        float selectPdf = 1.0f / static_cast<float>(emitters.size());
+        float lightPdf = lightSample.pdfArea * selectPdf * distance2 / std::max(1e-6f, cosLight);
+        Vector3f brdf = vertex.material->evaluateBRDF(wi, vertex.prevDir, vertex.normal, vertex.surfaceColor);
+        Vector3f emission = lightSample.material->getEmission();
+        sum += vertex.beta * tr * emission * brdf * (cosSurface / (lightPdf + 1e-7f)) *
+               bdptMISWeight(cameraDepth, 0);
+    }
+    return sum / float(sampleCount);
+}
+
+Vector3f Renderer::connectVertices(const BDPTVertex &cameraVertex, int cameraDepth,
+                                   const BDPTVertex &lightVertex, int lightDepth) const {
+    if (cameraVertex.material == nullptr || lightVertex.material == nullptr) {
+        return Vector3f::ZERO;
+    }
+
+    Vector3f link = lightVertex.position - cameraVertex.position;
+    float distance2 = link.squaredLength();
+    if (distance2 <= 1e-8f) {
+        return Vector3f::ZERO;
+    }
+    float distance = std::sqrt(distance2);
+    Vector3f wiCamera = link / distance;
+    Vector3f wiLight = -wiCamera;
+
+    float cosCamera = std::max(0.0f, Vector3f::dot(cameraVertex.normal, wiCamera));
+    float cosLight = std::max(0.0f, Vector3f::dot(lightVertex.normal, wiLight));
+    if (cosCamera <= 0.0f || cosLight <= 0.0f) {
+        return Vector3f::ZERO;
+    }
+
+    Vector3f origin = offsetPoint(cameraVertex.position, cameraVertex.normal, wiCamera);
+    Vector3f tr = visibilityTransmittance(origin, wiCamera, std::max(0.0f, distance - 10.0f * kEps));
+    if (tr.squaredLength() <= 1e-8f) {
+        return Vector3f::ZERO;
+    }
+
+    Vector3f cameraBrdf = cameraVertex.material->evaluateBRDF(wiCamera, cameraVertex.prevDir,
+                                                              cameraVertex.normal,
+                                                              cameraVertex.surfaceColor);
+    Vector3f lightBrdf = lightVertex.material->evaluateBRDF(wiLight, lightVertex.prevDir,
+                                                            lightVertex.normal,
+                                                            lightVertex.surfaceColor);
+    if (cameraBrdf.squaredLength() <= 1e-8f || lightBrdf.squaredLength() <= 1e-8f) {
+        return Vector3f::ZERO;
+    }
+
+    float geometry = (cosCamera * cosLight) / std::max(1e-6f, distance2);
+    return cameraVertex.beta * lightVertex.beta * tr * cameraBrdf * lightBrdf *
+           (geometry * bdptMISWeight(cameraDepth, lightDepth));
+}
+
+float Renderer::bdptMISWeight(int cameraDepth, int lightDepth) const {
+    int strategies = 1 + std::max(0, cameraDepth) + std::max(0, lightDepth);
+    return 1.0f / static_cast<float>(std::max(1, strategies));
+}
+
+Vector3f Renderer::visibilityTransmittance(const Vector3f &origin, const Vector3f &direction,
+                                           float maxDistance) const {
+    Vector3f throughput(1.0f, 1.0f, 1.0f);
+    Vector3f rayOrigin = origin;
+    Vector3f rayDir = direction.normalized();
+    float traveled = 0.0f;
+
+    for (int bounce = 0; bounce < 8; ++bounce) {
+        Hit shadowHit;
+        if (!scene->getGroup()->intersect(Ray(rayOrigin, rayDir), shadowHit, kEps)) {
+            return throughput;
+        }
+
+        if (!std::isinf(maxDistance) && traveled + shadowHit.getT() >= maxDistance) {
+            return throughput;
+        }
+
+        Material *material = shadowHit.getMaterial();
+        if (material == nullptr || material->getType() != MaterialType::GLASS) {
+            return Vector3f::ZERO;
+        }
+
+        Vector3f tint = material->getSpecularColor().squaredLength() > 0.0f
+                        ? material->getSpecularColor()
+                        : Vector3f(1.0f, 1.0f, 1.0f);
+        throughput = throughput * tint;
+        if (throughput.squaredLength() <= 1e-8f) {
+            return Vector3f::ZERO;
+        }
+
+        Vector3f hitPoint = rayOrigin + rayDir * shadowHit.getT();
+        traveled += shadowHit.getT();
+        rayOrigin = hitPoint + rayDir * (10.0f * kEps);
+    }
+
+    return throughput;
 }
 
 bool Renderer::occluded(const Vector3f &origin, const Vector3f &direction, float maxDistance) const {

@@ -9,10 +9,36 @@
 class RectangleLight : public Object3D {
 public:
     RectangleLight(const Vector3f &center, const Vector3f &u, const Vector3f &v, Material *m, bool visible = true)
-            : Object3D(m), center(center), edgeU(u), edgeV(v), visible(visible) {
+            : Object3D(m), center(center), edgeU(u), edgeV(v), normal(0, 1, 0), rectArea(0.0f),
+              sampleMinU(-0.5f), sampleMaxU(0.5f), sampleMinV(-0.5f), sampleMaxV(0.5f),
+              sampleArea(0.0f), visible(visible) {
         Vector3f cross = Vector3f::cross(edgeU, edgeV);
         rectArea = cross.length();
         normal = rectArea > 1e-8f ? cross / rectArea : Vector3f(0, 1, 0);
+        sampleArea = rectArea;
+    }
+
+    void setSampleBounds(float minU, float maxU, float minV, float maxV) {
+        sampleMinU = std::max(-0.5f, std::min(0.5f, minU));
+        sampleMaxU = std::max(-0.5f, std::min(0.5f, maxU));
+        sampleMinV = std::max(-0.5f, std::min(0.5f, minV));
+        sampleMaxV = std::max(-0.5f, std::min(0.5f, maxV));
+        if (sampleMinU > sampleMaxU) {
+            std::swap(sampleMinU, sampleMaxU);
+        }
+        if (sampleMinV > sampleMaxV) {
+            std::swap(sampleMinV, sampleMaxV);
+        }
+        float uRange = std::max(0.0f, sampleMaxU - sampleMinU);
+        float vRange = std::max(0.0f, sampleMaxV - sampleMinV);
+        sampleArea = rectArea * uRange * vRange;
+        if (sampleArea <= 1e-8f) {
+            sampleMinU = -0.5f;
+            sampleMaxU = 0.5f;
+            sampleMinV = -0.5f;
+            sampleMaxV = 0.5f;
+            sampleArea = rectArea;
+        }
     }
 
     bool intersect(const Ray &r, Hit &h, float tmin) override {
@@ -51,16 +77,16 @@ public:
 
     SurfaceSample sampleSurface(std::mt19937 &rng) const override {
         SurfaceSample sample;
-        if (rectArea <= 0.0f || material == nullptr) {
+        if (sampleArea <= 0.0f || material == nullptr) {
             return sample;
         }
         std::uniform_real_distribution<float> dist(0.0f, 1.0f);
-        float a = dist(rng) - 0.5f;
-        float b = dist(rng) - 0.5f;
+        float a = sampleMinU + (sampleMaxU - sampleMinU) * dist(rng);
+        float b = sampleMinV + (sampleMaxV - sampleMinV) * dist(rng);
         sample.position = center + edgeU * a + edgeV * b;
         sample.normal = normal;
         sample.material = material;
-        sample.pdfArea = 1.0f / rectArea;
+        sample.pdfArea = 1.0f / sampleArea;
         sample.valid = true;
         return sample;
     }
@@ -71,6 +97,11 @@ private:
     Vector3f edgeV;
     Vector3f normal;
     float rectArea;
+    float sampleMinU;
+    float sampleMaxU;
+    float sampleMinV;
+    float sampleMaxV;
+    float sampleArea;
     bool visible;
 };
 

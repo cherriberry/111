@@ -112,7 +112,7 @@ RenderOptions makeInternalRenderOptions(const string &inputFile, const string &o
 void printUsage() {
     cout << "Usage: ./PA1 <input scene file> <output bmp file> [options]" << endl;
     cout << "Options:" << endl;
-    cout << "  --mode raycast|whitted|path|path_nee" << endl;
+    cout << "  --mode raycast|whitted|path|path_nee|bdpt" << endl;
     cout << "  --width <pixels> --height <pixels>" << endl;
     cout << "  --spp <samples> --max-depth <bounces> --seed <value>" << endl;
     cout << "  --nee-samples <samples> --firefly-clamp <value>" << endl;
@@ -131,6 +131,8 @@ bool parseMode(const string &value, RenderMode &mode) {
         mode = RenderMode::PATH;
     } else if (value == "path_nee" || value == "nee") {
         mode = RenderMode::PATH_NEE;
+    } else if (value == "bdpt") {
+        mode = RenderMode::BDPT;
     } else {
         return false;
     }
@@ -265,4 +267,3 @@ int main(int argc, char *argv[]) {
     cout << "Saved " << outputFile << endl;
     return 0;
 }
-

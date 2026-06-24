@@ -62,7 +62,7 @@ Group {
         center -0.18 1.48 -7.40
         u 4.20 0.0 0.0
         v 0.0 3.80 0.0
-        emission 0.95 0.64 0.32
+        emission 0.95 0.74 0.62
         visible 1
     }
     RectangleLight {

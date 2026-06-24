@@ -11,7 +11,8 @@ enum class RenderMode {
     RAYCAST,
     WHITTED,
     PATH,
-    PATH_NEE
+    PATH_NEE,
+    BDPT
 };
 
 struct RenderOptions {
@@ -47,14 +48,41 @@ public:
     void render(Image &image);
 
 private:
+    struct BDPTVertex {
+        Vector3f position;
+        Vector3f normal;
+        Vector3f prevDir;
+        Vector3f beta;
+        Vector3f surfaceColor;
+        Material *material;
+        bool delta;
+        bool emissive;
+
+        BDPTVertex()
+                : position(Vector3f::ZERO), normal(Vector3f::ZERO), prevDir(Vector3f::ZERO),
+                  beta(Vector3f::ZERO), surfaceColor(Vector3f::ZERO), material(nullptr),
+                  delta(false), emissive(false) {}
+    };
+
     Vector3f traceRaycast(const Ray &ray) const;
     Vector3f traceWhitted(const Ray &ray, int depth) const;
     Vector3f tracePath(const Ray &ray, int depth, std::mt19937 &rng,
                        bool lastBounceDelta, int spectralChannel = -1) const;
+    Vector3f traceBDPT(const Ray &ray, std::mt19937 &rng) const;
+    void generateCameraSubpath(const Ray &ray, std::mt19937 &rng,
+                               std::vector<BDPTVertex> &vertices) const;
+    void generateLightSubpath(std::mt19937 &rng, std::vector<BDPTVertex> &vertices) const;
 
     Vector3f estimateDirectLight(const Vector3f &hitPoint, const Vector3f &normal,
                                  const Vector3f &wo, Material *material,
                                  const Vector3f &surfaceColor, std::mt19937 &rng) const;
+    Vector3f connectToLight(const BDPTVertex &vertex, int cameraDepth,
+                            std::mt19937 &rng) const;
+    Vector3f connectVertices(const BDPTVertex &cameraVertex, int cameraDepth,
+                             const BDPTVertex &lightVertex, int lightDepth) const;
+    float bdptMISWeight(int cameraDepth, int lightDepth) const;
+    Vector3f visibilityTransmittance(const Vector3f &origin, const Vector3f &direction,
+                                     float maxDistance) const;
     bool occluded(const Vector3f &origin, const Vector3f &direction, float maxDistance) const;
     Vector3f offsetPoint(const Vector3f &p, const Vector3f &normal, const Vector3f &direction) const;
     Vector3f toneMap(const Vector3f &color) const;

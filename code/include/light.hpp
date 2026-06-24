@@ -34,8 +34,6 @@ public:
     ///@param p unsed in this function
     ///@param distanceToLight not well defined because it's not a point light
     void getIllumination(const Vector3f &p, Vector3f &dir, Vector3f &col) const override {
-        // the direction to the light is the opposite of the
-        // direction of the directional light source
         dir = -direction;
         col = color;
     }
@@ -64,8 +62,6 @@ public:
     ~PointLight() override = default;
 
     void getIllumination(const Vector3f &p, Vector3f &dir, Vector3f &col) const override {
-        // the direction to the light is the opposite of the
-        // direction of the directional light source
         dir = (position - p);
         dir = dir / dir.length();
         col = color;
