@@ -1,0 +1,6 @@
+/root/CV/PA1copy/code/build_cuda/CMakeFiles/PA1.dir
+/root/CV/PA1copy/code/build_cuda/CMakeFiles/edit_cache.dir
+/root/CV/PA1copy/code/build_cuda/CMakeFiles/rebuild_cache.dir
+/root/CV/PA1copy/code/build_cuda/deps/vecmath/CMakeFiles/vecmath.dir
+/root/CV/PA1copy/code/build_cuda/deps/vecmath/CMakeFiles/edit_cache.dir
+/root/CV/PA1copy/code/build_cuda/deps/vecmath/CMakeFiles/rebuild_cache.dir

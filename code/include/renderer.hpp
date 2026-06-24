@@ -30,11 +30,13 @@ struct RenderOptions {
     bool gammaCorrect;
     bool dispersion;
     bool jitter;
+    bool cuda;
 
     RenderOptions()
             : mode(RenderMode::WHITTED), spp(1), maxDepth(8), seed(1), rrProb(0.8f),
               neeSamples(4), fireflyClamp(0.0f), apertureRadius(0.0f), focusDistance(6.0f),
-              openmp(false), postFilter(false), gammaCorrect(true), dispersion(true), jitter(true) {}
+              openmp(false), postFilter(false), gammaCorrect(true), dispersion(true), jitter(true),
+              cuda(false) {}
 };
 
 const char *renderModeName(RenderMode mode);

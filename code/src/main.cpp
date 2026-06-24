@@ -117,6 +117,7 @@ void printUsage() {
     cout << "  --spp <samples> --max-depth <bounces> --seed <value>" << endl;
     cout << "  --nee-samples <samples> --firefly-clamp <value>" << endl;
     cout << "  --openmp 0|1 --post-filter 0|1 --gamma 0|1" << endl;
+    cout << "  --cuda 0|1" << endl;
     cout << "  --bvh 0|1 --mesh-uv 0|1 --mesh-normals 0|1" << endl;
     cout << "  --textures 0|1 --normal-maps 0|1 --dispersion 0|1" << endl;
     cout << "  --jitter 0|1 --ggx-sampling 0|1" << endl;
@@ -201,6 +202,8 @@ int main(int argc, char *argv[]) {
             options.focusDistance = static_cast<float>(atof(value.c_str()));
         }else if (key == "--openmp") {
             options.openmp = parseBool(value);
+        } else if (key == "--cuda") {
+            options.cuda = parseBool(value);
         } else if (key == "--post-filter") {
             options.postFilter = parseBool(value);
         } else if (key == "--gamma") {

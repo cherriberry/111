@@ -75,6 +75,17 @@ public:
         return rectArea;
     }
 
+    const Vector3f &getCenter() const { return center; }
+    const Vector3f &getEdgeU() const { return edgeU; }
+    const Vector3f &getEdgeV() const { return edgeV; }
+    const Vector3f &getNormal() const { return normal; }
+    float getSampleMinU() const { return sampleMinU; }
+    float getSampleMaxU() const { return sampleMaxU; }
+    float getSampleMinV() const { return sampleMinV; }
+    float getSampleMaxV() const { return sampleMaxV; }
+    float getSampleArea() const { return sampleArea; }
+    bool isVisible() const { return visible; }
+
     SurfaceSample sampleSurface(std::mt19937 &rng) const override {
         SurfaceSample sample;
         if (sampleArea <= 0.0f || material == nullptr) {

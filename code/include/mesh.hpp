@@ -46,6 +46,10 @@ public:
     std::vector<Vector3f> vn;
     bool intersect(const Ray &r, Hit &h, float tmin) override;
 
+    const std::vector<Material *> &getMeshMaterials() const {
+        return meshMaterials;
+    }
+
 private:
     struct Bounds {
         Vector3f mn;

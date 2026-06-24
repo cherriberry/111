@@ -24,6 +24,14 @@ public:
 
     ~Sphere() override = default;
 
+    const Vector3f &getCenter() const {
+        return center;
+    }
+
+    float getRadius() const {
+        return radius;
+    }
+
     bool intersect(const Ray &r, Hit &h, float tmin) override {
         Vector3f dir = r.getDirection();
         float dir_len = dir.length();

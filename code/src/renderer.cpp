@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 
 #include "camera.hpp"
+#include "cuda_renderer.hpp"
 #include "group.hpp"
 #include "light.hpp"
 #include "material.hpp"
@@ -57,6 +58,16 @@ Renderer::Renderer(SceneParser *scene, const RenderOptions &options) : scene(sce
 }
 
 void Renderer::render(Image &image) {
+    if (options.cuda) {
+        if (renderCuda(scene, options, image)) {
+            if (options.postFilter) {
+                postFilterImage(image);
+            }
+            return;
+        }
+        std::cerr << "CUDA renderer failed or did not support this scene; falling back to CPU." << std::endl;
+    }
+
     Camera *camera = scene->getCamera();
     std::uniform_real_distribution<float> dist(0.0f, 1.0f);
 

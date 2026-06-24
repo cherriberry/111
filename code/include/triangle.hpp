@@ -45,6 +45,14 @@ public:
 	    this->hasTexCoords = true;
 	}
 
+	const Vector3f &getA() const { return a; }
+	const Vector3f &getB() const { return b; }
+	const Vector3f &getC() const { return c; }
+	const Vector3f &getNA() const { return na; }
+	const Vector3f &getNB() const { return nb; }
+	const Vector3f &getNC() const { return nc; }
+	bool hasNormals() const { return hasVertexNormals; }
+
 	bool intersect( const Ray& ray,  Hit& hit , float tmin) override {
 		Hit planeHit(hit);
 		bool is_intersected = plane.intersect(ray, planeHit, tmin);

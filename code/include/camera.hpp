@@ -32,6 +32,10 @@ public:
 
     int getWidth() const { return width; }
     int getHeight() const { return height; }
+    const Vector3f &getCenter() const { return center; }
+    const Vector3f &getDirection() const { return direction; }
+    const Vector3f &getUp() const { return up; }
+    const Vector3f &getHorizontal() const { return horizontal; }
 
     virtual void setResolution(int imgW, int imgH) {
         width = imgW;
@@ -62,6 +66,10 @@ public:
         // angle is in radian.
         this->angle_y = angle;
         this->angle_x = angle * imgW / imgH;
+    }
+
+    float getAngleY() const {
+        return angle_y;
     }
 
     

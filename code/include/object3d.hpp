@@ -41,6 +41,10 @@ public:
     virtual SurfaceSample sampleSurface(std::mt19937 &) const {
         return SurfaceSample();
     }
+
+    Material *getMaterialPtr() const {
+        return material;
+    }
 protected:
 
     Material *material;

@@ -25,6 +25,14 @@ public:
     ~Transform() {
     }
 
+    Object3D *getObject() const {
+        return o;
+    }
+
+    Matrix4f getObjectToWorld() const {
+        return transform.inverse();
+    }
+
     virtual bool intersect(const Ray &r, Hit &h, float tmin) {
         Vector3f trSource = transformPoint(transform, r.getOrigin());
         Vector3f trDirection = transformDirection(transform, r.getDirection());
