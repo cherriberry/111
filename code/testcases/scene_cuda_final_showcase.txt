@@ -33,7 +33,7 @@ Materials {
 }
 
 Group {
-    numObjects 31
+    numObjects 25
     MaterialIndex 0
     Plane { normal 0 1 0 offset -1 }
     Plane { normal 0 0 1 offset -3.15 }

@@ -26,7 +26,7 @@ Materials {
 }
 
 Group {
-    numObjects 9
+    numObjects 8
     MaterialIndex 0
     Transform {
         Translate 0 -2.0 0
@@ -44,17 +44,10 @@ Group {
     MaterialIndex 5
     Transform {
         Translate -0.18 1.32 -8.85
-        Scale 1.62 1.46 0.060
+        Scale 4 4 0.060
         TriangleMesh { obj_file ../mesh/uv_cube_nomtl.obj }
     }
     MaterialIndex 6
-    RectangleLight {
-        center -0.18 1.46 -9.25
-        u 5.0 0.0 0.0
-        v 0.0 8.0 0.0
-        emission 4.00 3.00 2.00
-        visible 0
-    }
     RectangleLight {
         center 0.05 3.33 0.10
         u 3.20 0.0 0.0

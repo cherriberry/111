@@ -197,7 +197,7 @@ render bathroom_stained_glass testcases/scene_bathroom_bdpt_open_window_colored.
     --firefly-clamp 8 --environment none --fresnel 0 --dispersion 0
 
 render final_showcase testcases/scene_cuda_final_showcase.txt \
-    "${COMMON_4K[@]}" --mode path_nee --max-depth 10 --nee-samples 8 \
+    "${COMMON_4K[@]}" --mode path_nee --max-depth 14 --nee-samples 8 \
     --firefly-clamp 6 --environment "$ENV" --fresnel 1 --dispersion 1 \
     --aperture 0 --focus 6.1
 
