@@ -1,6 +1,6 @@
 # 真实感图像渲染实验报告
 
-本文参考 `真实感图像渲染报告.pdf` 的组织方式，按“代码框架、算法实现、实验对比、最终效果、问题与不足”整理当前项目。报告中的图片均来自当前仓库 `results/` 目录，路径为相对路径，可直接在本地 Markdown 预览器中打开。
+本文参考 `真实感图像渲染报告.pdf` 的组织方式，按“代码框架、算法实现、实验对比、最终效果、问题与不足”整理当前项目。除 Jitter AA 两张旧对比图外，报告中的图片均来自当前仓库 `results/report_final_png/` 目录，路径为相对路径，可直接在本地 Markdown 预览器中打开。
 
 ## 一、代码设计框架
 
@@ -14,7 +14,7 @@
 | 光源 | `code/include/light.hpp`, `code/include/rectangle_light.hpp` | 支持传统点/方向光和矩形面光源；矩形面光源可设置 `visible` 与局部采样窗口 `sampleBounds`。 |
 | CPU 渲染器 | `code/src/renderer.cpp`, `code/include/renderer.hpp` | 实现 Whitted、path、path_nee、近似 BDPT、OpenMP 并行、gamma、firefly clamp 和后处理亮点滤波。 |
 | CUDA 渲染器 | `code/src/cuda_renderer.cpp`, `code/src/cuda_renderer_kernel.cu`, `code/include/cuda_renderer_data.hpp` | 将场景拍平成 GPU 数据结构，支持 CUDA path tracing、NEE、MIS、Fresnel、cosine-weighted sampling、环境贴图、景深、BVH 和网格贴图。 |
-| 测试场景与结果 | `code/testcases/`, `results/` | 保存基础结果、CUDA feature 对比图、旧版 bonus 对比图和最终展示图。 |
+| 测试场景与结果 | `code/testcases/`, `results/report_final_png/` | 保存基础结果、CUDA feature 对比图和最终展示图；Jitter AA 两张旧图保留在 `results/bonus_compare/`。 |
 
 构建方面，当前 `code/CMakeLists.txt` 使用 `PROJECT(PA1 LANGUAGES CXX CUDA)`，因此完整构建需要 CUDA compiler。若在无 CUDA 的机器上重新配置，需要先把 CUDA 后端改为可选编译项。
 
@@ -63,11 +63,11 @@ glossy 材质采用 GGX/Cook-Torrance 风格模型。roughness 越小，高光�
 
 | Whitted | Path tracing，无 NEE |
 | --- | --- |
-| <img src="results/whitted_hires.jpg" width="420"> | <img src="results/path_no_nee_hires.jpg" width="420"> |
+| <img src="results/report_final_png/whitted_raytracing.png" width="420"> | <img src="results/report_final_png/path_no_nee.png" width="420"> |
 
 | Path tracing，有 NEE | Glossy |
 | --- | --- |
-| <img src="results/path_nee_hires.jpg" width="420"> | <img src="results/glossy_hires.jpg" width="420"> |
+| <img src="results/report_final_png/path_nee.png" width="420"> | <img src="results/report_final_png/glossy.png" width="420"> |
 
 从图像上看，Whitted 图像边界清晰但缺少间接漫反射；无 NEE 的 path tracing 噪声更明显；加入 NEE 后直接光区域收敛更快；glossy 图像展示了粗糙镜面反射带来的高光扩散。
 
@@ -83,7 +83,7 @@ OBJ 加载器支持 `v`、`vt`、`vn`，也支持多边形扇形三角化。命�
 
 | 法线插值关闭 | 法线插值开启 |
 | --- | --- |
-| <img src="results/cuda_features/normal_interp_off_compare.png" width="420"> | <img src="results/cuda_features/normal_interp_on_compare.png" width="420"> |
+| <img src="results/report_final_png/normal_interp_off.png" width="420"> | <img src="results/report_final_png/normal_interp_on.png" width="420"> |
 
 开启法线插值后，兔子模型表面高光和明暗过渡更连续；关闭时可以看到更明显的三角面片分块。
 
@@ -93,9 +93,9 @@ BVH 通过层次包围盒减少三角网格求交次数。求交时先测试包�
 
 | BVH 关闭 | BVH 开启 |
 | --- | --- |
-| <img src="results/cuda_features/bvh_off_compare.png" width="420"> | <img src="results/cuda_features/bvh_on_compare.png" width="420"> |
+| <img src="results/report_final_png/bvh_off.png" width="420"> | <img src="results/report_final_png/bvh_on.png" width="420"> |
 
-当前 `results/cuda_features/timings.json` 中记录的同一批测试：BVH on 约 0.540 秒，BVH off 约 1.267 秒，约为 2.35 倍加速。
+当前 `results/report_final_png/_logs/` 中记录的同一批测试：BVH on 约 0.540 秒，BVH off 约 1.267 秒，约为 2.35 倍加速。
 
 ### 4. Bezier 轮廓旋转曲面
 
@@ -105,7 +105,7 @@ BVH 通过层次包围盒减少三角网格求交次数。求交时先测试包�
 
 | Bezier 旋转曲面展示 |
 | --- |
-| <img src="results/cuda_features/param_surface.png" width="520"> |
+| <img src="results/report_final_png/param_surface.png" width="520"> |
 
 ## 五、材质、纹理与真实感效果
 
@@ -115,7 +115,7 @@ BVH 通过层次包围盒减少三角网格求交次数。求交时先测试包�
 
 | 纹理关闭 | 纹理开启 |
 | --- | --- |
-| <img src="results/cuda_features/texture_off_compare.png" width="420"> | <img src="results/cuda_features/texture_on_compare.png" width="420"> |
+| <img src="results/report_final_png/texture_off.png" width="420"> | <img src="results/report_final_png/texture_on.png" width="420"> |
 
 ### 2. 法线贴图
 
@@ -123,7 +123,7 @@ BVH 通过层次包围盒减少三角网格求交次数。求交时先测试包�
 
 | 法线贴图关闭 | 法线贴图开启 |
 | --- | --- |
-| <img src="results/bonus_compare/normal_map_off.bmp" width="360"> | <img src="results/bonus_compare/normal_map_on.bmp" width="360"> |
+| <img src="results/report_final_png/normal_map_off.png" width="420"> | <img src="results/report_final_png/normal_map_on.png" width="420"> |
 
 ### 3. Fresnel 玻璃折反射
 
@@ -131,7 +131,7 @@ Fresnel 描述反射比例随入射角变化的现象。玻璃在正视角更多
 
 | Fresnel 关闭 | Fresnel 开启 |
 | --- | --- |
-| <img src="results/cuda_features/fresnel_off_compare.png" width="420"> | <img src="results/cuda_features/fresnel_on_compare.png" width="420"> |
+| <img src="results/report_final_png/fresnel_off.png" width="420"> | <img src="results/report_final_png/fresnel_on.png" width="420"> |
 
 开启后，玻璃球边缘和掠射区域的反射更明显，材质更接近真实玻璃。
 
@@ -141,7 +141,7 @@ Fresnel 描述反射比例随入射角变化的现象。玻璃在正视角更多
 
 | 色散关闭 | 色散开启 |
 | --- | --- |
-| <img src="results/cuda_features/dispersion_off_compare.png" width="420"> | <img src="results/cuda_features/dispersion_on_compare.png" width="420"> |
+| <img src="results/report_final_png/dispersion_off.png" width="420"> | <img src="results/report_final_png/dispersion_on.png" width="420"> |
 
 开启后，玻璃边缘可见红、蓝等色带分离。
 
@@ -151,7 +151,7 @@ Fresnel 描述反射比例随入射角变化的现象。玻璃在正视角更多
 
 | 环境映射关闭 | 环境映射开启 |
 | --- | --- |
-| <img src="results/cuda_features/environment_off_compare.png" width="420"> | <img src="results/cuda_features/environment_mapping.png" width="420"> |
+| <img src="results/report_final_png/environment_off.png" width="420"> | <img src="results/report_final_png/environment_metal.png" width="420"> |
 
 ## 六、采样、降噪与积分优化
 
@@ -169,7 +169,7 @@ Fresnel 描述反射比例随入射角变化的现象。玻璃在正视角更多
 
 | Uniform hemisphere | Cosine-weighted |
 | --- | --- |
-| <img src="results/cuda_features/cos_uniform_compare.png" width="420"> | <img src="results/cuda_features/cos_weighted_compare.png" width="420"> |
+| <img src="results/report_final_png/cos_uniform.png" width="420"> | <img src="results/report_final_png/cos_weighted.png" width="420"> |
 
 ### 3. GGX/BRDF 重要性采样
 
@@ -177,7 +177,7 @@ Fresnel 描述反射比例随入射角变化的现象。玻璃在正视角更多
 
 | BRDF 采样关闭 | BRDF 采样开启 |
 | --- | --- |
-| <img src="results/cuda_features/brdf_sampling_off_compare.png" width="420"> | <img src="results/cuda_features/brdf_sampling_on_compare.png" width="420"> |
+| <img src="results/report_final_png/brdf_sampling_off.png" width="420"> | <img src="results/report_final_png/brdf_sampling_on.png" width="420"> |
 
 ### 4. MIS
 
@@ -185,7 +185,7 @@ MIS 用于组合不同采样策略。当前 CUDA path_nee 中主要结合 light 
 
 | MIS 关闭 | MIS 开启 |
 | --- | --- |
-| <img src="results/cuda_features/mis_off_compare.png" width="420"> | <img src="results/cuda_features/mis.png" width="420"> |
+| <img src="results/report_final_png/mis_off.png" width="420"> | <img src="results/report_final_png/mis_on.png" width="420"> |
 
 ### 5. Gamma 校正
 
@@ -193,7 +193,7 @@ MIS 用于组合不同采样策略。当前 CUDA path_nee 中主要结合 light 
 
 | Gamma 关闭 | Gamma 开启 |
 | --- | --- |
-| <img src="results/bonus_compare/gamma_off.bmp" width="360"> | <img src="results/bonus_compare/gamma_on.bmp" width="360"> |
+| <img src="results/report_final_png/gamma_off.png" width="420"> | <img src="results/report_final_png/gamma_on.png" width="420"> |
 
 ## 七、相机与光照场景效果
 
@@ -203,15 +203,15 @@ MIS 用于组合不同采样策略。当前 CUDA path_nee 中主要结合 light 
 
 | 景深关闭 | 景深开启 |
 | --- | --- |
-| <img src="results/cuda_features/dof_off_compare.png" width="420"> | <img src="results/cuda_features/dof_on_compare.png" width="420"> |
+| <img src="results/report_final_png/dof_off.png" width="420"> | <img src="results/report_final_png/dof_on.png" width="420"> |
 
 ### 2. 窗口光、玻璃可见性与背景亮度
 
-浴室场景用于检查窗户、背景光和玻璃透射阴影。open 版本保留窗外光进入室内；black 版本用黑色区域遮挡窗户，用于对比窗户光对室内照明的贡献。当前 NEE/BDPT connection visibility 允许穿过 glass 并乘 specular tint，但仍不是完整焦散求解。
+浴室场景用于检查窗户、背景光和玻璃透射阴影。open 版本保留窗外光进入室内；stained-glass 版本使用彩色玻璃窗，用于对比玻璃透射颜色对室内照明的影响。当前 NEE/BDPT connection visibility 允许穿过 glass 并乘 specular tint，但仍不是完整焦散求解。
 
-| 窗口打开 | 窗口遮挡 |
+| 窗口打开 | 彩色玻璃窗 |
 | --- | --- |
-| <img src="results/cuda_features/bathroom_open_window_compare.png" width="420"> | <img src="results/cuda_features/bathroom_black_window_compare.png" width="420"> |
+| <img src="results/report_final_png/bathroom_open_window.png" width="420"> | <img src="results/report_final_png/bathroom_stained_glass.png" width="420"> |
 
 ## 八、BDPT 近似实现
 
@@ -221,7 +221,7 @@ BDPT 的基本思想是同时从相机和光源生成子路径，并在非 delta
 
 | Path tracing 对比 | 近似 BDPT |
 | --- | --- |
-| <img src="results/cuda_features/path_compare.png" width="420"> | <img src="results/cuda_features/bdpt_compare.png" width="420"> |
+| <img src="results/report_final_png/path_compare.png" width="420"> | <img src="results/report_final_png/bdpt_compare.png" width="420"> |
 
 从当前结果看，BDPT 对比图能够展示双向连接路径，但亮度和收敛稳定性仍不如完整实现，渲染时间也明显更高。
 
@@ -231,9 +231,9 @@ CUDA 后端把场景数据拍平成连续数组，在 GPU kernel 中按像素并
 
 | CPU/OpenMP | CUDA |
 | --- | --- |
-| <img src="results/cuda_features/cpu_openmp_compare.png" width="420"> | <img src="results/cuda_features/cuda_on_compare.png" width="420"> |
+| <img src="results/report_final_png/cpu_openmp.png" width="420"> | <img src="results/report_final_png/cuda_on.png" width="420"> |
 
-`results/cuda_features/timings.json` 中记录的部分计时如下。
+`results/report_final_png/_logs/` 中记录的部分计时如下。
 
 | 测试 | 时间 |
 | --- | ---: |
@@ -250,38 +250,33 @@ CUDA 后端把场景数据拍平成连续数组，在 GPU kernel 中按像素并
 
 最终展示图使用 `code/testcases/scene_cuda_final_showcase.txt`，输出文件为：
 
-- `results/cuda_features/final_showcase_hd.png`
-- `results/cuda_features/final_showcase_hd.jpg`
-- `results/cuda_features/final_showcase_hd.bmp`
+- `results/report_final_png/final_showcase.png`
+- `results/report_final_png/_bmp/final_showcase.bmp`
 
-日志参数为：`path_nee`，2560x1920，512 spp，maxDepth 10，NEE samples 8，aperture 0，focus 6。场景中包含木纹桌面、背景图、玻璃/色散物体、镜面茶壶、glossy 材质、Bezier 轮廓旋转曲面和多个矩形面光源。
+日志参数为：`path_nee`，3840x2160，512 spp，maxDepth 10，NEE samples 8，aperture 0，focus 6.1。场景中包含木纹桌面、背景图、玻璃/色散物体、镜面茶壶、glossy 材质、Bezier 轮廓旋转曲面和多个矩形面光源。
 
 | 最终展示图 |
 | --- |
-| <img src="results/cuda_features/final_showcase_hd.png" width="820"> |
+| <img src="results/report_final_png/final_showcase.png" width="820"> |
 
 最终图主要综合展示以下能力：CUDA path tracing、矩形面光源、贴图材质、OBJ 网格、自动法线、玻璃折射、Fresnel/色散、glossy/mirror 材质和 Bezier 轮廓旋转曲面。由于仍是随机路径追踪，玻璃和高光区域仍可能有少量 firefly 或彩色噪点。
 
 ## 十一、补充对比图索引
 
-除上文正文中使用的 PNG 对比图外，`results/bonus_compare/` 下还保存了早期 BMP 对比图。部分 Markdown 平台不直接预览 BMP 时，可点击路径或用本地图片查看器打开。
+除 Jitter AA 两张旧 BMP 外，补充索引中的图片也统一引用 `results/report_final_png/` 下的 PNG 文件。
 
 | 功能 | 关闭/基线 | 开启/对比 |
 | --- | --- | --- |
-| 纹理贴图 | <img src="results/bonus_compare/texture_off.bmp" width="300"> | <img src="results/bonus_compare/texture_on.bmp" width="300"> |
-| 法线贴图 | <img src="results/bonus_compare/normal_map_off.bmp" width="300"> | <img src="results/bonus_compare/normal_map_on.bmp" width="300"> |
-| 顶点法线 | <img src="results/bonus_compare/vn_off.bmp" width="300"> | <img src="results/bonus_compare/vn_on.bmp" width="300"> |
-| UV 关闭展示 | <img src="results/bonus_compare/uv_off.bmp" width="300"> | `texture_on.bmp` 可作为 UV/texture 开启参照 |
-| BVH bunny | <img src="results/bonus_compare/bvh_bunny_off_small.bmp" width="300"> | <img src="results/bonus_compare/bvh_bunny_on_small.bmp" width="300"> |
-| BVH bunny 大图 | `bvh_bunny_off_small.bmp` 可作为关闭参照 | <img src="results/bonus_compare/bvh_bunny_on.bmp" width="300"> |
-| BVH 单独结果 | `bvh_on.bmp` | <img src="results/bonus_compare/bvh_on.bmp" width="300"> |
-| Gamma 校正 | <img src="results/bonus_compare/gamma_off.bmp" width="300"> | <img src="results/bonus_compare/gamma_on.bmp" width="300"> |
-| 景深 | <img src="results/bonus_compare/dof_off.bmp" width="300"> | <img src="results/bonus_compare/dof_on.bmp" width="300"> |
-| 色散 | <img src="results/bonus_compare/dispersion_off.bmp" width="300"> | <img src="results/bonus_compare/dispersion_on.bmp" width="300"> |
-| GGX 采样 | <img src="results/bonus_compare/ggx_sampling_off.bmp" width="300"> | <img src="results/bonus_compare/ggx_sampling_on.bmp" width="300"> |
+| 纹理贴图 | <img src="results/report_final_png/texture_off.png" width="300"> | <img src="results/report_final_png/texture_on.png" width="300"> |
+| 法线贴图 | <img src="results/report_final_png/normal_map_off.png" width="300"> | <img src="results/report_final_png/normal_map_on.png" width="300"> |
+| BVH | <img src="results/report_final_png/bvh_off.png" width="300"> | <img src="results/report_final_png/bvh_on.png" width="300"> |
+| Gamma 校正 | <img src="results/report_final_png/gamma_off.png" width="300"> | <img src="results/report_final_png/gamma_on.png" width="300"> |
+| 景深 | <img src="results/report_final_png/dof_off.png" width="300"> | <img src="results/report_final_png/dof_on.png" width="300"> |
+| 色散 | <img src="results/report_final_png/dispersion_off.png" width="300"> | <img src="results/report_final_png/dispersion_on.png" width="300"> |
+| GGX 采样 | <img src="results/report_final_png/brdf_sampling_off.png" width="300"> | <img src="results/report_final_png/brdf_sampling_on.png" width="300"> |
 | Jitter AA | <img src="results/bonus_compare/aa_jitter_off.bmp" width="300"> | <img src="results/bonus_compare/aa_jitter_on.bmp" width="300"> |
 
-CUDA feature 目录中的所有主要 `*_compare.png` 已在正文中归档，包含：texture、normal interpolation、Fresnel、cosine-weighted sampling、BRDF sampling、MIS、dispersion、environment、DOF、BDPT、bathroom window、BVH、CUDA/OpenMP。
+`results/report_final_png/` 目录中的主要 PNG 已在正文中归档，包含：texture、normal interpolation、Fresnel、cosine-weighted sampling、BRDF sampling、MIS、dispersion、environment、DOF、BDPT、bathroom window、BVH、CUDA/OpenMP。
 
 ## 十二、当前不足与后续完善方向
 
