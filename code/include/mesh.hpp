@@ -20,7 +20,8 @@ public:
 
     Mesh(const char *filename, Material *m);
     Mesh(const char *filename, Material *m, const std::vector<std::string> &skipObjects,
-         const std::vector<std::string> &skipMaterials);
+         const std::vector<std::string> &skipMaterials, bool generateMissingVertexNormals = false,
+         bool ignoreMaterials = false);
     ~Mesh() override;
 
     struct TriangleIndex {
@@ -82,6 +83,7 @@ private:
 
     // Normal can be used for light estimation
     void computeNormal();
+    void generateVertexNormals();
     void buildBVH();
     int buildBVHRecursive(int start, int end);
     bool intersectNode(int nodeId, const Ray &r, Hit &h, float tmin) const;

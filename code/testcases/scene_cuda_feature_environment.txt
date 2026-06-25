@@ -1,0 +1,46 @@
+PerspectiveCamera {
+    center 0 0.75 5.4
+    direction 0 -0.03 -1
+    up 0 1 0
+    angle 40
+    width 1280
+    height 960
+}
+
+Lights { numLights 0 }
+
+Background {
+    color 0.05 0.07 0.09
+    texture ../../background.png
+}
+
+Materials {
+    numMaterials 6
+    Material { type diffuse diffuseColor 0.74 0.70 0.62 }
+    Material { type mirror diffuseColor 1 1 1 specularColor 0.96 0.96 0.94 }
+    Material { type glass diffuseColor 1 1 1 specularColor 0.92 0.98 1.0 ior 1.47 dispersion 0.003 }
+    Material { type glossy diffuseColor 0.15 0.23 0.28 specularColor 0.85 0.90 0.92 roughness 0.12 }
+    Material { type emissive diffuseColor 0 0 0 emission 3.8 3.6 3.2 }
+    Material { type emissive diffuseColor 1.00 1.00 1.00 emission 1.00 1.00 1.00 texture ../../background.png }
+}
+
+Group {
+    numObjects 7
+    MaterialIndex 1
+    Sphere { center -1.35 -0.38 -0.25 radius 0.60 }
+    MaterialIndex 2
+    Sphere { center 0.55 -0.28 0.10 radius 0.68 }
+    MaterialIndex 3
+    Sphere { center 1.50 -0.45 -0.45 radius 0.48 }
+    MaterialIndex 2
+    Droplet { center -0.10 -0.34 1.22 radius 0.48 stretch 1.35 }
+    MaterialIndex 5
+    Transform {
+        Translate 0.0 0.55 -2.95
+        Scale 11.50 7.50 1.00
+        TriangleMesh { obj_file ../mesh/uv_quad.obj }
+    }
+    MaterialIndex 4
+    RectangleLight { center -1.6 2.8 0.5 u 1.1 0 0 v 0 0 0.9 emission 3.8 3.6 3.2 visible 0 }
+    RectangleLight { center 2.2 1.4 -2.2 u 0 1.2 0 v 0 0 1.2 emission 1.2 1.5 2.0 visible 0 }
+}

@@ -1,0 +1,3 @@
+WARNING:    No lights specified
+Rendering mode=path_nee resolution=2560x1920 spp=512 maxDepth=10 neeSamples=8 aperture=0 focus=6
+Saved results/cuda_features/final_showcase_hd.bmp

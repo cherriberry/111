@@ -114,6 +114,14 @@ public:
         normalMap = img;
     }
 
+    const Image *getTexture() const {
+        return texture;
+    }
+
+    const Image *getNormalMap() const {
+        return normalMap;
+    }
+
     bool isDelta() const {
         return type == MaterialType::MIRROR || type == MaterialType::GLASS;
     }
@@ -291,7 +299,7 @@ public:
             if (sample.direction.squaredLength() < 1e-8f) {
                 return sample;
             }
-            sample.pdf = pdfBRDF(sample.direction, wo, n);
+            sample.pdf = useGGXSampling ? pdfBRDF(sample.direction, wo, n) : 1.0f / (2.0f * float(M_PI));
             if (sample.pdf <= 1e-7f) {
                 return sample;
             }

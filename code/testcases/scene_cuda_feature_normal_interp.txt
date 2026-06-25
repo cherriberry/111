@@ -1,0 +1,42 @@
+PerspectiveCamera {
+    center 0 0.78 4.0
+    direction 0 -0.08 -1
+    up 0 1 0
+    angle 35
+    width 1280
+    height 960
+}
+
+Lights { numLights 0 }
+
+Background { color 0.018 0.020 0.024 }
+
+Materials {
+    numMaterials 4
+    Material { type glossy diffuseColor 0.55 0.57 0.60 specularColor 0.82 0.84 0.88 roughness 0.20 }
+    Material { type diffuse diffuseColor 0.58 0.56 0.52 }
+    Material { type diffuse diffuseColor 0.18 0.20 0.24 }
+    Material { type emissive diffuseColor 0 0 0 emission 7.0 6.5 5.5 }
+}
+
+Group {
+    numObjects 6
+    MaterialIndex 0
+    Transform {
+        Translate 0 -0.96 -0.18
+        YRotate -24
+        UniformScale 7.2
+        TriangleMesh {
+            obj_file ../mesh/bunny_1k.obj
+            generate_normals 1
+        }
+    }
+    MaterialIndex 1
+    Plane { normal 0 1 0 offset -1.35 }
+    MaterialIndex 2
+    Plane { normal 0 0 1 offset -2.7 }
+    Plane { normal 1 0 0 offset -2.8 }
+    Plane { normal -1 0 0 offset -2.8 }
+    MaterialIndex 3
+    RectangleLight { center -1.25 1.90 1.10 u 0.95 0 0 v 0 0 0.70 emission 7.0 6.5 5.5 visible 0 }
+}

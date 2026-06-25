@@ -2,6 +2,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <cmath>
+#include <fstream>
 #include <string>
 
 #include "scene_parser.hpp"
@@ -21,12 +22,54 @@
 
 #define DegreesToRadians(x) ((M_PI * x) / 180.0f)
 
+namespace {
+std::string directoryOf(const std::string &path) {
+    size_t pos = path.find_last_of("/\\");
+    if (pos == std::string::npos) {
+        return "";
+    }
+    return path.substr(0, pos + 1);
+}
+
+std::string joinPath(const std::string &base, const std::string &path) {
+    if (path.empty() || path[0] == '/' || (path.size() > 1 && path[1] == ':')) {
+        return path;
+    }
+    return base + path;
+}
+
+bool fileExists(const std::string &path) {
+    std::ifstream f(path.c_str());
+    return f.good();
+}
+
+std::string resolveResourcePath(const std::string &sourceDir, const std::string &path) {
+    if (path.empty() || path[0] == '/' || (path.size() > 1 && path[1] == ':')) {
+        return path;
+    }
+    if (fileExists(path)) {
+        return path;
+    }
+    std::string sceneRelative = joinPath(sourceDir, path);
+    if (fileExists(sceneRelative)) {
+        return sceneRelative;
+    }
+    std::string parentRelative = joinPath(sourceDir, "../" + path);
+    if (fileExists(parentRelative)) {
+        return parentRelative;
+    }
+    return sceneRelative;
+}
+}
+
 SceneParser::SceneParser(const char *filename) {
 
     // initialize some reasonable default values
     group = nullptr;
     camera = nullptr;
     background_color = Vector3f(0.5, 0.5, 0.5);
+    environment_texture.clear();
+    source_directory = directoryOf(filename);
     num_lights = 0;
     lights = nullptr;
     num_materials = 0;
@@ -146,6 +189,10 @@ void SceneParser::parseBackground() {
             break;
         } else if (!strcmp(token, "color")) {
             background_color = readVector3f();
+        } else if (!strcmp(token, "texture") || !strcmp(token, "environment") || !strcmp(token, "envmap")) {
+            char filename[MAX_PARSER_TOKEN_LENGTH];
+            getToken(filename);
+            environment_texture = resolveResourcePath(source_directory, filename);
         } else {
             printf("Unknown token in parseBackground: '%s'\n", token);
             assert(0);
@@ -306,10 +353,12 @@ Material *SceneParser::parseMaterial() {
     answer->setRoughness(roughness);
     answer->setDispersion(dispersion);
     if (filename[0] != 0) {
-        answer->setTexture(Image::LoadImage(filename));
+        std::string path = resolveResourcePath(source_directory, filename);
+        answer->setTexture(Image::LoadImage(path.c_str()));
     }
     if (normalFilename[0] != 0) {
-        answer->setNormalMap(Image::LoadImage(normalFilename));
+        std::string path = resolveResourcePath(source_directory, normalFilename);
+        answer->setNormalMap(Image::LoadImage(path.c_str()));
     }
     return answer;
 }
@@ -498,6 +547,8 @@ Droplet *SceneParser::parseDroplet() {
     Vector3f center(0, 0, 0);
     float radius = 1.0f;
     float stretch = 1.35f;
+    int preset = 0;
+    std::vector<Vector2f> profile;
     getToken(token);
     assert (!strcmp(token, "{"));
     while (true) {
@@ -508,13 +559,44 @@ Droplet *SceneParser::parseDroplet() {
             radius = readFloat();
         } else if (!strcmp(token, "stretch")) {
             stretch = readFloat();
+        } else if (!strcmp(token, "preset")) {
+            getToken(token);
+            if (!strcmp(token, "goblet") || !strcmp(token, "glass") || !strcmp(token, "cup")) {
+                preset = 1;
+            } else {
+                preset = 0;
+            }
+        } else if (!strcmp(token, "BezierProfile") || !strcmp(token, "Profile")) {
+            getToken(token);
+            assert(!strcmp(token, "{"));
+            getToken(token);
+            assert(!strcmp(token, "numPoints"));
+            int numPoints = readInt();
+            profile.clear();
+            profile.reserve(numPoints);
+            for (int i = 0; i < numPoints; ++i) {
+                getToken(token);
+                if (!strcmp(token, "point") || !strcmp(token, "p")) {
+                    float y = readFloat();
+                    float rr = readFloat();
+                    profile.push_back(Vector2f(y, rr));
+                } else {
+                    printf("Unknown token in BezierProfile: '%s'\n", token);
+                    assert(0);
+                }
+            }
+            getToken(token);
+            assert(!strcmp(token, "}"));
         } else {
             assert (!strcmp(token, "}"));
             break;
         }
     }
     assert(current_material != nullptr);
-    return new Droplet(center, radius, stretch, current_material);
+    if (!profile.empty()) {
+        return new Droplet(center, radius, stretch, current_material, preset, profile);
+    }
+    return new Droplet(center, radius, stretch, current_material, preset);
 }
 
 Mesh *SceneParser::parseTriangleMesh() {
@@ -522,6 +604,8 @@ Mesh *SceneParser::parseTriangleMesh() {
     char filename[MAX_PARSER_TOKEN_LENGTH];
     std::vector<std::string> skipObjects;
     std::vector<std::string> skipMaterials;
+    bool generateMissingVertexNormals = false;
+    bool ignoreMaterials = false;
     filename[0] = 0;
     // get the filename
     getToken(token);
@@ -536,6 +620,10 @@ Mesh *SceneParser::parseTriangleMesh() {
         } else if (!strcmp(token, "skip_mtl") || !strcmp(token, "skip_material")) {
             getToken(token);
             skipMaterials.emplace_back(token);
+        } else if (!strcmp(token, "generate_normals") || !strcmp(token, "smooth_normals")) {
+            generateMissingVertexNormals = readInt() != 0;
+        } else if (!strcmp(token, "ignore_mtl") || !strcmp(token, "ignore_materials")) {
+            ignoreMaterials = readInt() != 0;
         } else {
             assert (!strcmp(token, "}"));
             break;
@@ -543,7 +631,9 @@ Mesh *SceneParser::parseTriangleMesh() {
     }
     const char *ext = &filename[strlen(filename) - 4];
     assert(!strcmp(ext, ".obj"));
-    Mesh *answer = new Mesh(filename, current_material, skipObjects, skipMaterials);
+    std::string path = resolveResourcePath(source_directory, filename);
+    Mesh *answer = new Mesh(path.c_str(), current_material, skipObjects, skipMaterials,
+                            generateMissingVertexNormals, ignoreMaterials);
 
     return answer;
 }

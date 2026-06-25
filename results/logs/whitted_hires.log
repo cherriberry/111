@@ -1,0 +1,2 @@
+Rendering mode=whitted resolution=1920x1080 spp=1 maxDepth=8 neeSamples=1 aperture=0 focus=6
+Saved results/whitted_hires.bmp

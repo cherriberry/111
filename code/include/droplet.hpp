@@ -9,16 +9,32 @@
 // Originality note: independently implemented surface-of-revolution water drop.
 class Droplet : public Object3D {
 public:
-    Droplet(const Vector3f &center, float radius, float stretch, Material *material)
-            : Object3D(material), center(center), radius(radius), stretch(stretch) {
-        // (y, r) profile in normalized coordinates, revolved around y axis.
-        profile.push_back(Vector2f(-0.95f, 0.18f));
-        profile.push_back(Vector2f(-0.78f, 0.58f));
-        profile.push_back(Vector2f(-0.35f, 0.82f));
-        profile.push_back(Vector2f(0.08f, 0.70f));
-        profile.push_back(Vector2f(0.44f, 0.46f));
-        profile.push_back(Vector2f(0.76f, 0.20f));
-        profile.push_back(Vector2f(1.00f, 0.00f));
+    Droplet(const Vector3f &center, float radius, float stretch, Material *material, int preset = 0)
+            : Droplet(center, radius, stretch, material, preset, defaultProfile(preset)) {}
+
+    Droplet(const Vector3f &center, float radius, float stretch, Material *material, int preset,
+            const std::vector<Vector2f> &profile)
+            : Object3D(material), center(center), radius(radius), stretch(stretch), preset(preset),
+              profile(profile.empty() ? defaultProfile(preset) : profile) {}
+
+    const Vector3f &getCenter() const {
+        return center;
+    }
+
+    float getRadius() const {
+        return radius;
+    }
+
+    float getStretch() const {
+        return stretch;
+    }
+
+    int getPreset() const {
+        return preset;
+    }
+
+    const std::vector<Vector2f> &getProfile() const {
+        return profile;
     }
 
     bool intersect(const Ray &r, Hit &h, float tmin) override {
@@ -29,10 +45,11 @@ public:
         float bestT = h.getT();
         bool hit = false;
         Vector3f bestNormal;
-        float maxT = 6.0f * radius * std::max(1.0f, stretch);
+        float bound = 1.25f * radius * std::max(1.0f, stretch);
+        float maxT = std::min(h.getT(), o.length() + bound);
         float prevT = tmin;
         float prevF = field(o + d * prevT);
-        const int steps = 72;
+        const int steps = 96;
         for (int i = 1; i <= steps; ++i) {
             float t1 = i * maxT / float(steps);
             float f1 = field(o + d * t1);
@@ -72,8 +89,91 @@ public:
     }
 
 private:
+    static std::vector<Vector2f> defaultProfile(int preset) {
+        std::vector<Vector2f> p;
+        if (preset == 1) {
+            // Piecewise cubic Bezier profile: (normalized y, normalized radius).
+            // Segments share endpoints and are revolved around the y axis.
+            p.push_back(Vector2f(-1.00f, 0.18f));
+            p.push_back(Vector2f(-0.86f, 0.08f));
+            p.push_back(Vector2f(-0.64f, 0.08f));
+            p.push_back(Vector2f(-0.46f, 0.20f));
+            p.push_back(Vector2f(-0.22f, 0.52f));
+            p.push_back(Vector2f(0.30f, 0.78f));
+            p.push_back(Vector2f(1.00f, 0.58f));
+        } else {
+            p.push_back(Vector2f(-0.98f, 0.12f));
+            p.push_back(Vector2f(-0.86f, 0.52f));
+            p.push_back(Vector2f(-0.54f, 0.88f));
+            p.push_back(Vector2f(-0.12f, 0.78f));
+            p.push_back(Vector2f(0.24f, 0.66f));
+            p.push_back(Vector2f(0.78f, 0.24f));
+            p.push_back(Vector2f(1.00f, 0.02f));
+        }
+        return p;
+    }
+
+    bool usesBezierProfile() const {
+        return profile.size() >= 4 && ((profile.size() - 1) % 3 == 0);
+    }
+
+    static Vector2f bezierPoint(const Vector2f &p0, const Vector2f &p1,
+                                const Vector2f &p2, const Vector2f &p3, float t) {
+        float u = 1.0f - t;
+        return p0 * (u * u * u) + p1 * (3.0f * u * u * t) +
+               p2 * (3.0f * u * t * t) + p3 * (t * t * t);
+    }
+
+    static Vector2f bezierDerivative(const Vector2f &p0, const Vector2f &p1,
+                                     const Vector2f &p2, const Vector2f &p3, float t) {
+        float u = 1.0f - t;
+        return (p1 - p0) * (3.0f * u * u) +
+               (p2 - p1) * (6.0f * u * t) +
+               (p3 - p2) * (3.0f * t * t);
+    }
+
+    float bezierRadius(float yy, float *drdy) const {
+        for (size_t i = 0; i + 3 < profile.size(); i += 3) {
+            const Vector2f &p0 = profile[i];
+            const Vector2f &p1 = profile[i + 1];
+            const Vector2f &p2 = profile[i + 2];
+            const Vector2f &p3 = profile[i + 3];
+            float minY = std::min(p0.x(), p3.x()) - 1e-5f;
+            float maxY = std::max(p0.x(), p3.x()) + 1e-5f;
+            if (yy < minY || yy > maxY) {
+                continue;
+            }
+            float lo = 0.0f;
+            float hi = 1.0f;
+            bool increasing = p3.x() >= p0.x();
+            for (int it = 0; it < 24; ++it) {
+                float mid = 0.5f * (lo + hi);
+                float y = bezierPoint(p0, p1, p2, p3, mid).x();
+                if ((y < yy) == increasing) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            float t = 0.5f * (lo + hi);
+            Vector2f point = bezierPoint(p0, p1, p2, p3, t);
+            Vector2f deriv = bezierDerivative(p0, p1, p2, p3, t);
+            if (drdy != nullptr) {
+                *drdy = std::fabs(deriv.x()) > 1e-6f ? (deriv.y() / deriv.x()) / stretch : 0.0f;
+            }
+            return radius * std::max(0.0f, point.y());
+        }
+        if (drdy != nullptr) {
+            *drdy = 0.0f;
+        }
+        return -1.0f;
+    }
+
     float localRadius(float y, float *drdy = nullptr) const {
         float yy = y / (radius * stretch);
+        if (usesBezierProfile()) {
+            return bezierRadius(yy, drdy);
+        }
         if (yy < profile.front().x() || yy > profile.back().x()) {
             if (drdy != nullptr) {
                 *drdy = 0.0f;
@@ -125,6 +225,7 @@ private:
     Vector3f center;
     float radius;
     float stretch;
+    int preset;
     std::vector<Vector2f> profile;
 };
 

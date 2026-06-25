@@ -120,7 +120,8 @@ void printUsage() {
     cout << "  --cuda 0|1" << endl;
     cout << "  --bvh 0|1 --mesh-uv 0|1 --mesh-normals 0|1" << endl;
     cout << "  --textures 0|1 --normal-maps 0|1 --dispersion 0|1" << endl;
-    cout << "  --jitter 0|1 --ggx-sampling 0|1" << endl;
+    cout << "  --jitter 0|1 --ggx-sampling 0|1 --mis 0|1 --cos-weighted 0|1 --fresnel 0|1" << endl;
+    cout << "  --environment <image>" << endl;
 }
 
 bool parseMode(const string &value, RenderMode &mode) {
@@ -204,6 +205,14 @@ int main(int argc, char *argv[]) {
             options.openmp = parseBool(value);
         } else if (key == "--cuda") {
             options.cuda = parseBool(value);
+        } else if (key == "--mis") {
+            options.mis = parseBool(value);
+        } else if (key == "--cos-weighted") {
+            options.cosWeighted = parseBool(value);
+        } else if (key == "--fresnel") {
+            options.fresnel = parseBool(value);
+        } else if (key == "--environment" || key == "--envmap") {
+            options.environmentTexture = value;
         } else if (key == "--post-filter") {
             options.postFilter = parseBool(value);
         } else if (key == "--gamma") {
@@ -241,6 +250,10 @@ int main(int argc, char *argv[]) {
     Material::useTextures = useTextures;
     Material::useNormalMaps = useNormalMaps;
     Material::useGGXSampling = useGGXSampling;
+    options.useBVH = useBVH;
+    options.useTextures = useTextures;
+    options.useNormalMaps = useNormalMaps;
+    options.useGGXSampling = useGGXSampling;
 
     SceneParser sceneParser(inputFile.c_str());
     Camera *camera = sceneParser.getCamera();

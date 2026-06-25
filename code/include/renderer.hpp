@@ -5,6 +5,7 @@
 #include "image.hpp"
 #include "object3d.hpp"
 #include <random>
+#include <string>
 #include <vector>
 
 enum class RenderMode {
@@ -31,12 +32,21 @@ struct RenderOptions {
     bool dispersion;
     bool jitter;
     bool cuda;
+    bool mis;
+    bool cosWeighted;
+    bool fresnel;
+    bool useBVH;
+    bool useTextures;
+    bool useNormalMaps;
+    bool useGGXSampling;
+    std::string environmentTexture;
 
     RenderOptions()
             : mode(RenderMode::WHITTED), spp(1), maxDepth(8), seed(1), rrProb(0.8f),
               neeSamples(4), fireflyClamp(0.0f), apertureRadius(0.0f), focusDistance(6.0f),
               openmp(false), postFilter(false), gammaCorrect(true), dispersion(true), jitter(true),
-              cuda(false) {}
+              cuda(false), mis(true), cosWeighted(true), fresnel(true), useBVH(true),
+              useTextures(true), useNormalMaps(true), useGGXSampling(true), environmentTexture() {}
 };
 
 const char *renderModeName(RenderMode mode);

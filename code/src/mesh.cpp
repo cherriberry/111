@@ -114,12 +114,14 @@ bool Mesh::intersect(const Ray &r, Hit &h, float tmin) {
 }
 
 Mesh::Mesh(const char *filename, Material *material)
-        : Mesh(filename, material, std::vector<std::string>(), std::vector<std::string>()) {}
+        : Mesh(filename, material, std::vector<std::string>(), std::vector<std::string>(), false, false) {}
 
 Mesh::Mesh(const char *filename, Material *material, const std::vector<std::string> &skipObjects,
-           const std::vector<std::string> &skipMaterials) : Object3D(material),
-                                                            skipObjectNames(skipObjects),
-                                                            skipMaterialNames(skipMaterials) {
+           const std::vector<std::string> &skipMaterials,
+           bool generateMissingVertexNormals,
+           bool ignoreMaterials) : Object3D(material),
+                                   skipObjectNames(skipObjects),
+                                   skipMaterialNames(skipMaterials) {
     if (material != nullptr) {
         materialNameToIndex["__default__"] = static_cast<int>(meshMaterials.size());
         meshMaterials.push_back(material);
@@ -145,7 +147,7 @@ Mesh::Mesh(const char *filename, Material *material, const std::vector<std::stri
         if (tok == "mtllib") {
             std::string mtlFilename;
             ss >> mtlFilename;
-            if (!mtlFilename.empty()) {
+            if (!ignoreMaterials && !mtlFilename.empty()) {
                 loadMaterialLibrary(filename, mtlFilename);
             }
         } else if (tok == "usemtl") {
@@ -153,7 +155,9 @@ Mesh::Mesh(const char *filename, Material *material, const std::vector<std::stri
             ss >> materialName;
             currentMaterialName = materialName;
             skipCurrentMaterial = containsName(skipMaterialNames, materialName);
-            currentMaterial = materialIndexForName(materialName);
+            currentMaterial = ignoreMaterials
+                              ? (materialNameToIndex.count("__default__") ? materialNameToIndex["__default__"] : -1)
+                              : materialIndexForName(materialName);
         } else if (tok == "o" || tok == "g") {
             std::string objectName;
             std::getline(ss, objectName);
@@ -207,6 +211,9 @@ Mesh::Mesh(const char *filename, Material *material, const std::vector<std::stri
     }
 
     computeNormal();
+    if (generateMissingVertexNormals && vn.empty()) {
+        generateVertexNormals();
+    }
     buildBVH();
 }
 
@@ -322,6 +329,35 @@ void Mesh::computeNormal() {
         Vector3f b = v[triIndex[2]] - v[triIndex[0]];
         Vector3f normal = Vector3f::cross(a, b);
         n[triId] = normal.squaredLength() > 1e-12f ? normal.normalized() : Vector3f(0, 1, 0);
+    }
+}
+
+void Mesh::generateVertexNormals() {
+    vn.assign(v.size(), Vector3f::ZERO);
+    for (const TriangleIndex &triIndex : t) {
+        if (triIndex.x[0] < 0 || triIndex.x[1] < 0 || triIndex.x[2] < 0 ||
+            triIndex.x[0] >= static_cast<int>(v.size()) ||
+            triIndex.x[1] >= static_cast<int>(v.size()) ||
+            triIndex.x[2] >= static_cast<int>(v.size())) {
+            continue;
+        }
+        Vector3f a = v[triIndex.x[1]] - v[triIndex.x[0]];
+        Vector3f b = v[triIndex.x[2]] - v[triIndex.x[0]];
+        Vector3f areaNormal = Vector3f::cross(a, b);
+        if (areaNormal.squaredLength() <= 1e-12f) {
+            continue;
+        }
+        for (int i = 0; i < 3; ++i) {
+            vn[triIndex.x[i]] += areaNormal;
+        }
+    }
+    for (Vector3f &normal : vn) {
+        normal = normal.squaredLength() > 1e-12f ? normal.normalized() : Vector3f(0, 1, 0);
+    }
+    for (TriangleIndex &triIndex : t) {
+        for (int i = 0; i < 3; ++i) {
+            triIndex.normal[i] = triIndex.x[i];
+        }
     }
 }
 

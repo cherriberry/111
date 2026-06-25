@@ -23,6 +23,14 @@ public:
 
     ~Plane() override = default;
 
+    const Vector3f &getNormalValue() const {
+        return normal;
+    }
+
+    float getOffset() const {
+        return length;
+    }
+
     bool intersect(const Ray &r, Hit &h, float tmin) override {
         Vector3f ray_dir = r.getDirection();
         Vector3f ray_orig = r.getOrigin();

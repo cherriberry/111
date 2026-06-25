@@ -1,0 +1,89 @@
+PerspectiveCamera {
+    center 0.05 0.72 6.35
+    direction -0.07 -0.05 -0.5
+    up 0 1 0
+    angle 52
+    width 320
+    height 180
+}
+
+Lights {
+    numLights 1
+    PointLight {
+        position -0.9 1.75 1.1
+        color 3.2 3.0 2.55
+    }
+}
+
+Background {
+    color 0.050 0.046 0.034
+}
+
+Materials {
+    numMaterials 5
+    Material { type diffuse diffuseColor 0.93 0.84 0.55 }
+    Material { type glass diffuseColor 1 1 1 specularColor 0.96 0.99 1.00 ior 1.333 dispersion 0.006 }
+    Material { type diffuse diffuseColor 0.86 0.76 0.48 }
+    Material { type diffuse diffuseColor 0.92 0.82 0.58 }
+    Material { type glass diffuseColor 1.00 0.70 0.28 specularColor 1.00 0.72 0.32 ior 1.50 dispersion 0.004 }
+}
+
+Group {
+    numObjects 8
+    MaterialIndex 0
+    Transform {
+        Translate 0 -2.0 0
+        UniformScale 0.16
+        TriangleMesh {
+            obj_file ../salle_de_bain/salle_de_bain.obj
+            skip_object Light
+            skip_mtl Light
+        }
+    }
+    MaterialIndex 1
+    Sphere {
+        center 0.38 -0.66 1.95
+        radius 0.20
+    }
+    MaterialIndex 4
+    Sphere {
+        center -0.30 -0.52 1.78
+        radius 0.36
+    }
+    MaterialIndex 2
+    RectangleLight {
+        center -0.18 1.42 -2.15
+        u 3.20 0.0 0.0
+        v 0.0 2.10 0.0
+        emission 2.30 1.95 1.25
+        visible 0
+    }
+    RectangleLight {
+        center -0.18 1.48 -7.40
+        u 4.20 0.0 0.0
+        v 0.0 3.80 0.0
+        emission 0.95 0.74 0.62
+        visible 1
+    }
+    RectangleLight {
+        center 0.05 2.48 0.10
+        u 3.20 0.0 0.0
+        v 0.0 0.0 2.50
+        emission 2.15 1.82 1.15
+        visible 0
+    }
+    RectangleLight {
+        center -0.95 0.72 2.25
+        u 0.0 0.0 -1.80
+        v 0.0 1.35 0.0
+        emission 1.45 1.18 0.72
+        visible 0
+    }
+    RectangleLight {
+        center 0.20 0.22 2.45
+        u 1.70 0.0 0.0
+        v 0.0 0.0 -1.20
+        emission 0.72 0.58 0.36
+        visible 0
+    }
+}

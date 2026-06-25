@@ -1,0 +1,46 @@
+PerspectiveCamera {
+    center 0 0.55 5.2
+    direction 0 -0.08 -1
+    up 0 1 0
+    angle 40
+    width 1280
+    height 960
+}
+
+Lights { numLights 0 }
+
+Background { color 0.004 0.004 0.005 }
+
+Materials {
+    numMaterials 6
+    Material { type diffuse diffuseColor 0.72 0.70 0.66 }
+    Material { type diffuse diffuseColor 0.78 0.16 0.11 }
+    Material { type diffuse diffuseColor 0.11 0.24 0.72 }
+    Material { type diffuse diffuseColor 0.86 0.84 0.78 }
+    Material { type diffuse diffuseColor 0.22 0.38 0.24 }
+    Material { type emissive diffuseColor 0 0 0 emission 13.0 11.5 8.6 }
+}
+
+Group {
+    numObjects 9
+    MaterialIndex 0
+    Plane { normal 0 1 0 offset -1.0 }
+    Plane { normal 0 -1 0 offset -2.35 }
+    Plane { normal 0 0 1 offset -2.9 }
+    MaterialIndex 1
+    Plane { normal 1 0 0 offset -2.4 }
+    MaterialIndex 2
+    Plane { normal -1 0 0 offset -2.4 }
+    MaterialIndex 3
+    Sphere { center -0.72 -0.48 -0.82 radius 0.52 }
+    MaterialIndex 4
+    Sphere { center 0.72 -0.60 -0.46 radius 0.40 }
+    MaterialIndex 3
+    Transform {
+        Translate 0.10 -0.95 0.42
+        Scale 1.70 0.055 0.98
+        TriangleMesh { obj_file ../mesh/uv_cube_nomtl.obj }
+    }
+    MaterialIndex 5
+    RectangleLight { center 0.0 2.18 -1.55 u 0.42 0 0 v 0 0 0.42 emission 13.0 11.5 8.6 visible 1 }
+}

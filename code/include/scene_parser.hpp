@@ -2,6 +2,7 @@
 #define SCENE_PARSER_H
 
 #include <cassert>
+#include <string>
 #include <vector>
 #include <vecmath.h>
 
@@ -34,6 +35,10 @@ public:
 
     Vector3f getBackgroundColor() const {
         return background_color;
+    }
+
+    const char *getEnvironmentTextureName() const {
+        return environment_texture.empty() ? nullptr : environment_texture.c_str();
     }
 
     int getNumLights() const {
@@ -88,6 +93,8 @@ private:
     FILE *file;
     Camera *camera;
     Vector3f background_color;
+    std::string environment_texture;
+    std::string source_directory;
     int num_lights;
     Light **lights;
     int num_materials;

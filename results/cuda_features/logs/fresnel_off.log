@@ -1,0 +1,3 @@
+WARNING:    No lights specified
+Rendering mode=path_nee resolution=1280x960 spp=256 maxDepth=10 neeSamples=6 aperture=0 focus=6
+Saved results/cuda_features/fresnel_off_compare.bmp

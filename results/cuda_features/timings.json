@@ -1,0 +1,32 @@
+[
+  {
+    "name": "bdpt_compare",
+    "elapsed_sec": 23.715256929397583,
+    "code": 0
+  },
+  {
+    "name": "path_compare",
+    "elapsed_sec": 3.6725640296936035,
+    "code": 0
+  },
+  {
+    "name": "bvh_on",
+    "elapsed_sec": 0.5399446487426758,
+    "code": 0
+  },
+  {
+    "name": "bvh_off",
+    "elapsed_sec": 1.2672488689422607,
+    "code": 0
+  },
+  {
+    "name": "cuda_on",
+    "elapsed_sec": 0.5527138710021973,
+    "code": 0
+  },
+  {
+    "name": "cpu_openmp",
+    "elapsed_sec": 0.5695219039916992,
+    "code": 0
+  }
+]
