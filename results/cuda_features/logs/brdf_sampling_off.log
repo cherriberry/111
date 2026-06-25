@@ -1,3 +1,0 @@
-WARNING:    No lights specified
-Rendering mode=path_nee resolution=1280x960 spp=128 maxDepth=8 neeSamples=2 aperture=0 focus=6
-Saved results/cuda_features/brdf_sampling_off_compare.bmp

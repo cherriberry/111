@@ -9,16 +9,16 @@ PerspectiveCamera {
 
 Lights { numLights 0 }
 
-Background { color 0.004 0.004 0.005 }
+Background { color 0.022 0.024 0.030 }
 
 Materials {
     numMaterials 6
-    Material { type diffuse diffuseColor 0.72 0.70 0.66 }
-    Material { type diffuse diffuseColor 0.78 0.16 0.11 }
-    Material { type diffuse diffuseColor 0.11 0.24 0.72 }
-    Material { type diffuse diffuseColor 0.86 0.84 0.78 }
-    Material { type diffuse diffuseColor 0.22 0.38 0.24 }
-    Material { type emissive diffuseColor 0 0 0 emission 13.0 11.5 8.6 }
+    Material { type diffuse diffuseColor 0.82 0.79 0.72 }
+    Material { type diffuse diffuseColor 0.82 0.24 0.18 }
+    Material { type diffuse diffuseColor 0.18 0.36 0.82 }
+    Material { type diffuse diffuseColor 0.90 0.86 0.76 }
+    Material { type diffuse diffuseColor 0.35 0.52 0.30 }
+    Material { type emissive diffuseColor 0 0 0 emission 24.0 21.0 15.5 }
 }
 
 Group {
@@ -42,5 +42,5 @@ Group {
         TriangleMesh { obj_file ../mesh/uv_cube_nomtl.obj }
     }
     MaterialIndex 5
-    RectangleLight { center 0.0 2.18 -1.55 u 0.42 0 0 v 0 0 0.42 emission 13.0 11.5 8.6 visible 1 }
+    RectangleLight { center 0.0 2.16 -1.30 u 1.10 0 0 v 0 0 0.82 emission 24.0 21.0 15.5 visible 1 }
 }

@@ -18,7 +18,7 @@ Materials {
     numMaterials 6
     Material { type diffuse diffuseColor 0.74 0.70 0.62 }
     Material { type mirror diffuseColor 1 1 1 specularColor 0.96 0.96 0.94 }
-    Material { type glass diffuseColor 1 1 1 specularColor 0.92 0.98 1.0 ior 1.47 dispersion 0.003 }
+    Material { type glossy diffuseColor 0.06 0.052 0.045 specularColor 0.96 0.84 0.58 roughness 0.06 }
     Material { type glossy diffuseColor 0.15 0.23 0.28 specularColor 0.85 0.90 0.92 roughness 0.12 }
     Material { type emissive diffuseColor 0 0 0 emission 3.8 3.6 3.2 }
     Material { type emissive diffuseColor 1.00 1.00 1.00 emission 1.00 1.00 1.00 texture ../../background.png }

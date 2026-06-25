@@ -40,20 +40,20 @@ Group {
     MaterialIndex 1
     Sphere { center 0.38 -0.66 1.95 radius 0.20 }
     MaterialIndex 4
-    Sphere { center -0.30 -0.52 1.78 radius 0.36 }
+    Sphere { center -0.30 1.02 1.78 radius 0.36 }
     MaterialIndex 6
     RectangleLight {
-        center -0.18 1.46 -6.25
-        u 1.65 0.0 0.0
-        v 0.0 1.05 0.0
-        emission 8.00 6.00 5.50
+        center -0.18 1.46 -9.25
+        u 3.65 0.0 0.0
+        v 0.0 3.20 0.0
+        emission 4.00 3.00 2.00
         visible 1
     }
     RectangleLight {
-        center 0.05 2.48 0.10
+        center 0.05 3.33 0.10
         u 3.20 0.0 0.0
         v 0.0 0.0 2.50
-        emission 5.40 4.70 3.50
+        emission 7.90 6.30 5.00
         visible 0
     }
     RectangleLight {

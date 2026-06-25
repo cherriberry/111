@@ -31,10 +31,10 @@ run_render testcases/scene_cuda_feature_fresnel.txt ../results/cuda_features/fre
     --mode path_nee --max-depth 10 --nee-samples 6 --firefly-clamp 8 --environment none --fresnel 0
 
 run_render testcases/scene_cuda_feature_cosine_compare.txt ../results/cuda_features/cos_weighted.bmp \
-    --mode path --max-depth 9 --nee-samples 1 --firefly-clamp 8 --cos-weighted 1 --mis 0 --spp 32
+    --mode path --max-depth 10 --nee-samples 1 --firefly-clamp 10 --cos-weighted 1 --mis 0 --spp 96
 
 run_render testcases/scene_cuda_feature_cosine_compare.txt ../results/cuda_features/cos_uniform_compare.bmp \
-    --mode path --max-depth 9 --nee-samples 1 --firefly-clamp 8 --cos-weighted 0 --mis 0 --spp 32
+    --mode path --max-depth 10 --nee-samples 1 --firefly-clamp 10 --cos-weighted 0 --mis 0 --spp 96
 
 run_render testcases/scene_cuda_feature_sampling.txt ../results/cuda_features/mis.bmp \
     --mode path_nee --max-depth 8 --nee-samples 4 --firefly-clamp 8 --cos-weighted 1 --mis 1
@@ -64,15 +64,15 @@ run_render testcases/scene_path_area_light.txt ../results/cuda_features/bdpt.bmp
     --cuda 1 --mode bdpt --width 512 --height 360 --spp "$SMOKE_SPP" --max-depth 6 --nee-samples 3 --firefly-clamp 8 --environment "$ENV"
 
 run_render testcases/scene_cuda_final_showcase.txt ../results/cuda_features/final_showcase.bmp \
-    --mode path_nee --max-depth 10 --nee-samples 8 --firefly-clamp 5 --environment "$ENV"
+    --mode path_nee --max-depth 10 --nee-samples 8 --firefly-clamp 5 --environment "$ENV" --fresnel 1 --dispersion 1
 
 "$BIN" testcases/scene_cuda_final_showcase.txt ../results/cuda_features/dof_off_compare.bmp \
     --cuda 1 --mode path_nee --width 640 --height 480 --spp 96 --max-depth 9 --nee-samples 6 \
-    --firefly-clamp 5 --environment "$ENV" --aperture 0 --focus 6.1
+    --firefly-clamp 5 --environment "$ENV" --fresnel 1 --dispersion 1 --aperture 0 --focus 6.1
 
 "$BIN" testcases/scene_cuda_final_showcase.txt ../results/cuda_features/dof_on_compare.bmp \
     --cuda 1 --mode path_nee --width 640 --height 480 --spp 96 --max-depth 9 --nee-samples 6 \
-    --firefly-clamp 5 --environment "$ENV" --aperture 0.10 --focus 6.1
+    --firefly-clamp 5 --environment "$ENV" --fresnel 1 --dispersion 1 --aperture 0.10 --focus 6.1
 
 python3 - <<'PY'
 from PIL import Image, ImageStat
