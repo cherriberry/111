@@ -1,0 +1,131 @@
+PerspectiveCamera {
+    center 0 2.25 5.15
+    direction 0 -0.42 -1
+    up 0 1 0
+    angle 38
+    width 1280
+    height 960
+}
+
+Lights { numLights 0 }
+
+Background { color 0.03 0.035 0.045 }
+
+Materials {
+    numMaterials 15
+    Material { type diffuse diffuseColor 0.78 0.72 0.66 }
+    Material { type diffuse diffuseColor 0.70 0.16 0.12 }
+    Material { type diffuse diffuseColor 0.12 0.28 0.68 }
+    Material { type diffuse diffuseColor 1.05 0.90 0.72 texture ../../code/mesh/wood_table.png }
+    Material { type diffuse diffuseColor 1.05 1.00 0.90 texture ../../code/mesh/scroll_painting.png }
+    Material { type diffuse diffuseColor 1.00 1.00 1.00 texture ../../background.png }
+    Material { type glass diffuseColor 1 1 1 specularColor 0.97 0.99 1.00 ior 1.52 dispersion 0.003 }
+    Material { type glass diffuseColor 0.86 1.00 0.92 specularColor 0.52 0.94 0.82 ior 1.38 dispersion 0.004 }
+    Material { type glass diffuseColor 1.00 0.83 0.52 specularColor 1.00 0.76 0.45 ior 1.48 dispersion 0.004 }
+    Material { type glossy diffuseColor 0.12 0.18 0.15 specularColor 0.82 0.95 0.88 roughness 0.12 }
+    Material { type mirror diffuseColor 0.9 0.9 0.9 specularColor 0.93 0.93 0.90 }
+    Material { type glossy diffuseColor 0.40 0.28 0.18 specularColor 0.85 0.65 0.36 roughness 0.22 }
+    Material { type emissive diffuseColor 0 0 0 emission 8.5 6.8 4.7 }
+    Material { type emissive diffuseColor 0 0 0 emission 2.2 2.8 3.6 }
+    Material { type diffuse diffuseColor 1.05 1.00 0.90 texture ../../code/mesh/scroll_painting.png }
+}
+
+Group {
+    numObjects 24
+    MaterialIndex 0
+    Plane { normal 0 1 0 offset -1 }
+    Plane { normal 0 0 1 offset -3.15 }
+    MaterialIndex 1
+    Plane { normal 1 0 0 offset -3.4 }
+    MaterialIndex 2
+    Plane { normal -1 0 0 offset -3.4 }
+    MaterialIndex 3
+    Transform {
+        Translate 0 -0.94 -0.28
+        Scale 2.95 0.055 2.05
+        TriangleMesh { obj_file ../mesh/uv_cube_nomtl.obj }
+    }
+    MaterialIndex 4
+    Transform {
+        Translate -0.10 -0.86 -0.72
+        YRotate -8
+        Scale 1.45 0.025 0.78
+        TriangleMesh { obj_file ../mesh/uv_cube_nomtl.obj }
+    }
+    MaterialIndex 5
+    Transform {
+        Translate 0.0 0.35 -3.10
+        Scale 4.40 2.10 0.070
+        TriangleMesh { obj_file ../mesh/uv_cube_nomtl.obj }
+    }
+    MaterialIndex 6
+    Transform {
+        Translate -0.82 -0.38 0.72
+        YRotate 24
+        XRotate 4
+        Scale 0.50 0.50 0.50
+        TriangleMesh { obj_file ../mesh/uv_cube_nomtl.obj }
+    }
+    MaterialIndex 8
+    Droplet {
+        center -1.18 -0.42 -0.95
+        radius 0.44
+        stretch 1.08
+        preset goblet
+        BezierProfile {
+            numPoints 10
+            point -1.00 0.36
+            point -0.94 0.26
+            point -0.84 0.12
+            point -0.70 0.075
+            point -0.54 0.060
+            point -0.34 0.085
+            point -0.18 0.22
+            point 0.12 0.48
+            point 0.56 0.76
+            point 1.00 0.64
+        }
+    }
+    MaterialIndex 7
+    Sphere { center 1.18 -0.70 -0.90 radius 0.16 }
+    Sphere { center 1.45 -0.70 -0.86 radius 0.16 }
+    Sphere { center 1.68 -0.70 -0.70 radius 0.16 }
+    Sphere { center 1.72 -0.70 -0.45 radius 0.16 }
+    Sphere { center 1.54 -0.70 -0.25 radius 0.16 }
+    Sphere { center 1.28 -0.70 -0.23 radius 0.16 }
+    Sphere { center 1.05 -0.70 -0.38 radius 0.16 }
+    MaterialIndex 10
+    Sphere { center -1.78 -0.72 -1.18 radius 0.23 }
+    MaterialIndex 11
+    Transform {
+        Translate 0.95 -0.80 0.04
+        YRotate -32
+        UniformScale 0.0145
+        TriangleMesh {
+            obj_file ../../teapot/teapot.obj
+            generate_normals 1
+        }
+    }
+    MaterialIndex 9
+    Transform {
+        Translate -0.08 -0.82 0.42
+        YRotate 20
+        UniformScale 0.022
+        TriangleMesh { obj_file ../../mori_knob/testObj.obj skip_mtl BackGroundMat skip_mtl Material }
+    }
+    MaterialIndex 6
+    Sphere { center -0.78 -0.76 -1.68 radius 0.17 }
+    MaterialIndex 14
+    Transform {
+        Translate -0.02 -0.89 0.30
+        YRotate 35
+        XRotate 2
+        Scale 0.68 0.022 0.46
+        TriangleMesh { obj_file ../mesh/uv_cube_nomtl.obj }
+    }
+    MaterialIndex 12
+    RectangleLight { center -1.8 2.55 0.80 u 1.25 0 0 v 0 0 0.95 emission 8.5 6.8 4.7 visible 0 }
+    RectangleLight { center 2.35 1.10 -1.35 u 0 1.10 0 v 0 0 1.10 emission 2.2 2.8 3.6 visible 0 }
+    MaterialIndex 13
+    RectangleLight { center -2.65 0.35 -0.10 u 0 0.95 0 v 0 0 1.10 emission 2.2 2.8 3.6 visible 0 }
+}

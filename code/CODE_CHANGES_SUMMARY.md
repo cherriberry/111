@@ -40,12 +40,12 @@
 | 环境映射 | 额外效果 | CUDA 已实现 | `scene_parser.cpp`, `cuda_renderer.cpp`, `cuda_renderer_kernel.cu` | `Background { texture ... }` 或 `--environment <image>`；CPU miss 仍返回纯背景色。 |
 | 双线性纹理采样 | 自加/质量提升 | CUDA 已实现；CPU 未实现 | `cuda_renderer_kernel.cu`, `material.hpp` | CUDA `sampleTexture` 双线性；CPU `sampleImage` 最近邻。 |
 | 透明阴影/玻璃可见性透射 | 自加/质量提升 | 已实现 | `renderer.cpp`, `cuda_renderer_kernel.cu` | NEE/BDPT 连接时允许穿过 glass 并乘 specular tint。 |
-| 水滴/杯形旋转体 | 自加/工程辅助 | 已实现 | `droplet.hpp`, `scene_parser.cpp`, `cuda_renderer_kernel.cu` | 使用轮廓线绕 y 轴旋转，ray marching + 二分求交；不是通用 Bezier 参数曲面。 |
+| Bezier 轮廓旋转曲面 | 【提高要求-中】 | 已实现 | `droplet.hpp`, `scene_parser.cpp`, `cuda_renderer_kernel.cu` | 使用分段三次 Bezier 曲线作为 `(y, r)` 母线，绕 y 轴旋转生成曲面；ray marching + 二分求交。实现范围是旋转曲面，不是任意 Bezier patch/NURBS。 |
 | 矩形光源局部采样窗口 | 自加/工程辅助 | 已实现 | `rectangle_light.hpp`, `scene_parser.cpp`, `cuda_renderer.cpp` | `sampleBounds` 可只采样矩形光源子区域，用于窗户或局部补光。 |
 | Firefly clamp | 自加/工程辅助 | 已实现 | `renderer.cpp`, `cuda_renderer_kernel.cu` | `--firefly-clamp` 限制异常亮值；会引入偏差。 |
 | 后处理亮点滤波 | 自加/工程辅助 | 已实现 | `renderer.cpp` | `--post-filter 1` 对孤立亮点做 3x3 滤波。 |
 | 原 PA1 raycast 兼容模式 | 自加/工程辅助 | 已实现 | `renderer.cpp`, `main.cpp` | 原 scene01-scene07 自动走兼容路径。 |
-| 通用参数曲面解析求交 | 【提高要求-中】 | 未完成/不建议声明 | - | 当前 `Droplet` 是固定轮廓旋转体，不是通用 Bezier/NURBS/解析参数曲面求交。 |
+| 任意 Bezier patch / NURBS 求交 | 【提高要求-中】 | 未完成/不建议声明 | - | 当前已实现 Bezier 轮廓旋转曲面，但没有实现任意二参数 Bezier patch 或 NURBS 的通用 Newton 求交器。 |
 | 运动模糊 | 【提高要求-低】 | 未实现 | - | `Ray` 没有 time 字段，`Transform` 没有 Velocity，不能声明。 |
 | LoD、位移贴图、LightMap、风格化、超分辨率、Path Guiding、ReSTIR、SDF tracing | 加分项 | 未实现 | - | 当前源码未覆盖。 |
 
@@ -267,7 +267,7 @@
 - `scene_cuda_feature_fresnel.txt`：CUDA Fresnel 对比用场景。
 - `scene_cuda_feature_environment.txt`：CUDA environment map 展示。
 - `scene_cuda_feature_dispersion.txt`：CUDA 色散展示。
-- `scene_cuda_feature_param_surface.txt`：水滴/杯形旋转体展示；注意不是通用参数曲面。
+- `scene_cuda_feature_param_surface.txt`：Bezier 轮廓旋转曲面展示；注意实现范围是旋转曲面，不是任意 Bezier patch/NURBS。
 - `scene_cuda_final_showcase.txt`：最终综合展示场景。
 
 新增资源包括背景图、环境图、贴图化 mesh 和 showcase 脚本等。
@@ -276,7 +276,7 @@
 
 以下内容不要在报告中写成“已完整实现”，除非后续继续补代码：
 
-- 通用参数曲面解析求交：当前没有 Bezier/NURBS/显式二参数曲面的 Newton 求交。
+- 任意 Bezier patch/NURBS 求交：当前已有 Bezier 轮廓旋转曲面，但没有任意二参数 Bezier patch/NURBS 的 Newton 求交。
 - 运动模糊：没有 ray time、shutter sampling 或 velocity transform。
 - 完整 MIS BDPT：当前 BDPT 是简化实现。
 - CPU Fresnel/cos-weighted/environment：这些主要在 CUDA 路径。
