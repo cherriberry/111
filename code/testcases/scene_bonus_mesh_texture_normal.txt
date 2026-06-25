@@ -37,11 +37,13 @@ Group {
         u 1.6 0 0
         v 0 0 1.2
         emission 9 8.5 7.2
+        visible 0
     }
     RectangleLight {
         center -1.4 0.2 2.2
         u 0 0 -1.2
         v 0 1.3 0
         emission 3.8 4.2 4.8
+        visible 0
     }
 }

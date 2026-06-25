@@ -82,7 +82,8 @@ private:
                        bool lastBounceDelta, int spectralChannel = -1) const;
     Vector3f traceBDPT(const Ray &ray, std::mt19937 &rng) const;
     void generateCameraSubpath(const Ray &ray, std::mt19937 &rng,
-                               std::vector<BDPTVertex> &vertices) const;
+                               std::vector<BDPTVertex> &vertices,
+                               Vector3f *escapedRadiance) const;
     void generateLightSubpath(std::mt19937 &rng, std::vector<BDPTVertex> &vertices) const;
 
     Vector3f estimateDirectLight(const Vector3f &hitPoint, const Vector3f &normal,

@@ -278,14 +278,18 @@ Vector3f Renderer::traceBDPT(const Ray &ray, std::mt19937 &rng) const {
     }
 
     std::vector<BDPTVertex> cameraPath;
-    generateCameraSubpath(ray, rng, cameraPath);
+    Vector3f escapedRadiance = Vector3f::ZERO;
+    generateCameraSubpath(ray, rng, cameraPath, &escapedRadiance);
     if (cameraPath.empty()) {
         return scene->getBackgroundColor();
     }
 
-    Vector3f radiance = Vector3f::ZERO;
-    if (cameraPath[0].emissive && cameraPath[0].material != nullptr) {
-        radiance += cameraPath[0].beta * cameraPath[0].material->getEmission();
+    Vector3f radiance = escapedRadiance;
+    for (int ci = 0; ci < static_cast<int>(cameraPath.size()); ++ci) {
+        if (cameraPath[ci].emissive && cameraPath[ci].material != nullptr &&
+            (ci == 0 || cameraPath[ci - 1].delta)) {
+            radiance += cameraPath[ci].beta * cameraPath[ci].material->getEmission();
+        }
     }
 
     for (int ci = 0; ci < static_cast<int>(cameraPath.size()); ++ci) {
@@ -319,15 +323,22 @@ Vector3f Renderer::traceBDPT(const Ray &ray, std::mt19937 &rng) const {
 }
 
 void Renderer::generateCameraSubpath(const Ray &ray, std::mt19937 &rng,
-                                     std::vector<BDPTVertex> &vertices) const {
+                                     std::vector<BDPTVertex> &vertices,
+                                     Vector3f *escapedRadiance) const {
     vertices.clear();
     Ray current = ray;
     Vector3f beta(1.0f, 1.0f, 1.0f);
     std::uniform_real_distribution<float> dist(0.0f, 1.0f);
+    if (escapedRadiance != nullptr) {
+        *escapedRadiance = Vector3f::ZERO;
+    }
 
     for (int depth = 0; depth < options.maxDepth; ++depth) {
         Hit hit;
         if (!scene->getGroup()->intersect(current, hit, kEps)) {
+            if (escapedRadiance != nullptr && (vertices.empty() || vertices.back().delta)) {
+                *escapedRadiance += beta * scene->getBackgroundColor();
+            }
             break;
         }
 

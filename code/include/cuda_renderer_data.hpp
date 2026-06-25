@@ -40,6 +40,7 @@ struct CudaDroplet {
     CudaVec3 center;
     float radius;
     float stretch;
+    float thickness;
     int material;
     int preset;
     int profileOffset;

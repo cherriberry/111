@@ -207,6 +207,7 @@ void collectObject(Object3D *object, const Matrix4f &objectToWorld,
         cudaDroplet.center = toCuda(worldCenter);
         cudaDroplet.radius = radiusVector.length();
         cudaDroplet.stretch = droplet->getStretch();
+        cudaDroplet.thickness = droplet->getThickness();
         cudaDroplet.material = materialIndex(droplet->getMaterialPtr(), materials, textures, texturePixels,
                                              textureIndices, materialIndices);
         cudaDroplet.preset = droplet->getPreset();

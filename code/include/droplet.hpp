@@ -9,13 +9,15 @@
 // Originality note: independently implemented surface-of-revolution water drop.
 class Droplet : public Object3D {
 public:
-    Droplet(const Vector3f &center, float radius, float stretch, Material *material, int preset = 0)
-            : Droplet(center, radius, stretch, material, preset, defaultProfile(preset)) {}
+    Droplet(const Vector3f &center, float radius, float stretch, Material *material, int preset = 0,
+            float thickness = 0.0f)
+            : Droplet(center, radius, stretch, material, preset, defaultProfile(preset), thickness) {}
 
     Droplet(const Vector3f &center, float radius, float stretch, Material *material, int preset,
-            const std::vector<Vector2f> &profile)
+            const std::vector<Vector2f> &profile, float thickness = 0.0f)
             : Object3D(material), center(center), radius(radius), stretch(stretch), preset(preset),
-              profile(profile.empty() ? defaultProfile(preset) : profile) {}
+              profile(profile.empty() ? defaultProfile(preset) : profile),
+              thickness(std::max(0.0f, thickness)) {}
 
     const Vector3f &getCenter() const {
         return center;
@@ -37,7 +39,15 @@ public:
         return profile;
     }
 
+    float getThickness() const {
+        return thickness;
+    }
+
     bool intersect(const Ray &r, Hit &h, float tmin) override {
+        if (thickness > 0.0f) {
+            return intersectShell(r, h, tmin);
+        }
+
         Vector3f o = r.getOrigin() - center;
         Vector3f d = r.getDirection();
         d.normalize();
@@ -196,7 +206,155 @@ private:
         return -1.0f;
     }
 
+    bool surfaceRadius(float y, float offset, float *surfaceR, float *drdy = nullptr) const {
+        float slope = 0.0f;
+        float outerR = localRadius(y, &slope);
+        if (outerR < 0.0f) {
+            if (drdy != nullptr) {
+                *drdy = 0.0f;
+            }
+            return false;
+        }
+        float r = outerR - offset;
+        if (r <= 1e-5f) {
+            if (drdy != nullptr) {
+                *drdy = 0.0f;
+            }
+            return false;
+        }
+        if (surfaceR != nullptr) {
+            *surfaceR = r;
+        }
+        if (drdy != nullptr) {
+            *drdy = slope;
+        }
+        return true;
+    }
+
+    float surfaceField(const Vector3f &p, float offset) const {
+        float targetR = 0.0f;
+        if (!surfaceRadius(p.y(), offset, &targetR)) {
+            return 1.0f;
+        }
+        float r = std::sqrt(p.x() * p.x() + p.z() * p.z());
+        return r - targetR;
+    }
+
+    Vector3f surfaceGradient(const Vector3f &p, float offset, float normalSign) const {
+        float drdy = 0.0f;
+        surfaceRadius(p.y(), offset, nullptr, &drdy);
+        float r = std::sqrt(p.x() * p.x() + p.z() * p.z());
+        Vector3f g = r < 1e-6f ? Vector3f(0, -drdy, 0)
+                                : Vector3f(p.x() / r, -drdy, p.z() / r);
+        return g * normalSign;
+    }
+
+    bool intersectProfileSurface(const Vector3f &o, const Vector3f &d, float offset, float normalSign,
+                                 float tmin, float maxT, float &bestT, Vector3f &bestNormal) const {
+        bool hit = false;
+        float prevT = tmin;
+        float prevF = surfaceField(o + d * prevT, offset);
+        const int steps = 240;
+        for (int i = 1; i <= steps; ++i) {
+            float t1 = i * maxT / float(steps);
+            float f1 = surfaceField(o + d * t1, offset);
+            if (prevF * f1 <= 0.0f) {
+                float a = prevT;
+                float b = t1;
+                float fa = prevF;
+                for (int it = 0; it < 24; ++it) {
+                    float m = 0.5f * (a + b);
+                    float fm = surfaceField(o + d * m, offset);
+                    if (fa * fm <= 0.0f) {
+                        b = m;
+                    } else {
+                        a = m;
+                        fa = fm;
+                    }
+                }
+                float t = 0.5f * (a + b);
+                Vector3f p = o + d * t;
+                float yMin;
+                float yMax;
+                profileYBounds(yMin, yMax);
+                if (t > tmin && t < bestT && p.y() >= yMin - 1e-4f && p.y() <= yMax + 1e-4f) {
+                    bestT = t;
+                    bestNormal = surfaceGradient(p, offset, normalSign).normalized();
+                    hit = true;
+                }
+            }
+            prevT = t1;
+            prevF = f1;
+        }
+        return hit;
+    }
+
+    bool intersectCap(const Vector3f &o, const Vector3f &d, float y, const Vector3f &normal,
+                      float tmin, float &bestT, Vector3f &bestNormal) const {
+        if (std::fabs(d.y()) < 1e-6f) {
+            return false;
+        }
+        float t = (y - o.y()) / d.y();
+        if (t <= tmin || t >= bestT) {
+            return false;
+        }
+        Vector3f p = o + d * t;
+        float outerR = 0.0f;
+        if (!surfaceRadius(y, 0.0f, &outerR)) {
+            return false;
+        }
+        float innerR = 0.0f;
+        bool hasInner = surfaceRadius(y, thickness, &innerR);
+        float rr = std::sqrt(p.x() * p.x() + p.z() * p.z());
+        if (rr > outerR + 1e-4f || (hasInner && rr < innerR - 1e-4f)) {
+            return false;
+        }
+        bestT = t;
+        bestNormal = normal;
+        return true;
+    }
+
+    bool intersectShell(const Ray &r, Hit &h, float tmin) const {
+        Vector3f o = r.getOrigin() - center;
+        Vector3f d = r.getDirection();
+        d.normalize();
+
+        float bestT = h.getT();
+        Vector3f bestNormal;
+        float bound = 1.25f * (radius + thickness) * std::max(1.0f, stretch);
+        float maxT = std::min(h.getT(), o.length() + bound);
+        bool hit = false;
+
+        hit |= intersectProfileSurface(o, d, 0.0f, 1.0f, tmin, maxT, bestT, bestNormal);
+        hit |= intersectProfileSurface(o, d, thickness, -1.0f, tmin, maxT, bestT, bestNormal);
+
+        float yMin;
+        float yMax;
+        profileYBounds(yMin, yMax);
+        hit |= intersectCap(o, d, yMax, Vector3f(0, 1, 0), tmin, bestT, bestNormal);
+        hit |= intersectCap(o, d, yMin, Vector3f(0, -1, 0), tmin, bestT, bestNormal);
+
+        if (hit) {
+            h.set(bestT, material, bestNormal.normalized(), dropletUV(o + d * bestT));
+        }
+        return hit;
+    }
+
+    void profileYBounds(float &yMin, float &yMax) const {
+        yMin = profile.empty() ? -1.0f : profile.front().x();
+        yMax = yMin;
+        for (const Vector2f &p : profile) {
+            yMin = std::min(yMin, p.x());
+            yMax = std::max(yMax, p.x());
+        }
+        yMin *= radius * stretch;
+        yMax *= radius * stretch;
+    }
+
     float field(const Vector3f &p) const {
+        if (thickness > 0.0f) {
+            return shellField(p);
+        }
         float targetR = localRadius(p.y());
         if (targetR < 0.0f) {
             return 1.0f;
@@ -205,12 +363,65 @@ private:
         return r - targetR;
     }
 
+    float shellField(const Vector3f &p) const {
+        float yMin;
+        float yMax;
+        profileYBounds(yMin, yMax);
+        float y = std::max(yMin, std::min(yMax, p.y()));
+        float targetR = localRadius(y);
+        if (targetR < 0.0f) {
+            return 1.0f;
+        }
+        float innerR = std::max(0.0f, targetR - thickness);
+        float r = std::sqrt(p.x() * p.x() + p.z() * p.z());
+        float outsideOuter = r - targetR;
+        float insideInner = innerR - r;
+        float below = yMin - p.y();
+        float above = p.y() - yMax;
+        return std::max(std::max(outsideOuter, insideInner), std::max(below, above));
+    }
+
     Vector3f gradient(const Vector3f &p) const {
+        if (thickness > 0.0f) {
+            return shellGradient(p);
+        }
         float drdy = 0.0f;
         localRadius(p.y(), &drdy);
         float r = std::sqrt(p.x() * p.x() + p.z() * p.z());
         if (r < 1e-6f) {
             return Vector3f(0, -drdy, 0);
+        }
+        return Vector3f(p.x() / r, -drdy, p.z() / r);
+    }
+
+    Vector3f shellGradient(const Vector3f &p) const {
+        float yMin;
+        float yMax;
+        profileYBounds(yMin, yMax);
+        float y = std::max(yMin, std::min(yMax, p.y()));
+        float drdy = 0.0f;
+        float targetR = localRadius(y, &drdy);
+        float innerR = std::max(0.0f, targetR - thickness);
+        float innerDrdy = targetR > thickness ? drdy : 0.0f;
+        float r = std::sqrt(p.x() * p.x() + p.z() * p.z());
+
+        float outsideOuter = r - targetR;
+        float insideInner = innerR - r;
+        float below = yMin - p.y();
+        float above = p.y() - yMax;
+        float boundary = std::max(std::max(outsideOuter, insideInner), std::max(below, above));
+
+        if (above >= boundary - 1e-5f && above >= outsideOuter && above >= insideInner) {
+            return Vector3f(0, 1, 0);
+        }
+        if (below >= boundary - 1e-5f && below >= outsideOuter && below >= insideInner) {
+            return Vector3f(0, -1, 0);
+        }
+        if (r < 1e-6f) {
+            return Vector3f(0, insideInner >= outsideOuter ? innerDrdy : -drdy, 0);
+        }
+        if (insideInner >= outsideOuter) {
+            return Vector3f(-p.x() / r, innerDrdy, -p.z() / r);
         }
         return Vector3f(p.x() / r, -drdy, p.z() / r);
     }
@@ -227,6 +438,7 @@ private:
     float stretch;
     int preset;
     std::vector<Vector2f> profile;
+    float thickness;
 };
 
 #endif

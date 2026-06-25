@@ -28,12 +28,12 @@ Materials {
     Material { type emissive diffuseColor 0 0 0 emission 8.5 6.8 4.7 }
     Material { type emissive diffuseColor 0 0 0 emission 2.2 2.8 3.6 }
     Material { type diffuse diffuseColor 1.05 1.00 0.90 texture ../../code/mesh/scroll_painting.png }
-    Material { type glass diffuseColor 1.00 1.00 1.00 specularColor 0.98 1.00 0.94 ior 1.68 dispersion 0.085 }
+    Material { type glass diffuseColor 1.00 1.00 1.00 specularColor 0.98 1.00 0.94 ior 1.68 dispersion 0.018 }
     Material { type glossy diffuseColor 0.30 0.68 0.22 specularColor 0.55 0.85 0.38 roughness 0.28 texture ../../code/mesh/leaf_card.png }
 }
 
 Group {
-    numObjects 30
+    numObjects 31
     MaterialIndex 0
     Plane { normal 0 1 0 offset -1 }
     Plane { normal 0 0 1 offset -3.15 }
@@ -73,6 +73,7 @@ Group {
         center -1.18 -0.42 -0.95
         radius 0.44
         stretch 1.08
+        thickness 0.018
         preset goblet
         BezierProfile {
             numPoints 10
@@ -90,9 +91,9 @@ Group {
     }
     MaterialIndex 8
     Droplet {
-        center -1.18 -0.34 -0.95
-        radius 0.33
-        stretch 0.74
+        center -1.18 -0.39 -0.95
+        radius 0.30
+        stretch 0.66
         preset goblet
         BezierProfile {
             numPoints 7
@@ -107,20 +108,14 @@ Group {
     }
     MaterialIndex 8
     Transform {
-        Translate -1.18 -0.09 -0.95
+        Translate -1.18 -0.17 -0.95
         YRotate 24
         XRotate -90
-        Scale 0.43 0.34 1.00
+        Scale 0.36 0.28 1.00
         TriangleMesh { obj_file ../mesh/uv_quad.obj }
     }
     MaterialIndex 7
-    Sphere { center 1.18 -0.70 -0.90 radius 0.16 }
-    Sphere { center 1.45 -0.70 -0.86 radius 0.16 }
-    Sphere { center 1.68 -0.70 -0.70 radius 0.16 }
     Sphere { center 1.72 -0.70 -0.45 radius 0.16 }
-    Sphere { center 1.54 -0.70 -0.25 radius 0.16 }
-    Sphere { center 1.28 -0.70 -0.23 radius 0.16 }
-    Sphere { center 1.05 -0.70 -0.38 radius 0.16 }
     MaterialIndex 15
     Sphere { center -1.78 -0.72 -1.18 radius 0.23 }
     MaterialIndex 11
@@ -168,9 +163,10 @@ Group {
         TriangleMesh { obj_file ../mesh/uv_quad.obj }
     }
     MaterialIndex 12
-    RectangleLight { center -1.8 2.55 0.80 u 1.25 0 0 v 0 0 0.95 emission 8.5 6.8 4.7 visible 0 }
-    RectangleLight { center -1.78 2.45 -1.18 u 0.22 0 0 v 0 0 0.22 emission 65 55 36 visible 0 }
-    RectangleLight { center 2.35 1.10 -1.35 u 0 1.10 0 v 0 0 1.10 emission 2.2 2.8 3.6 visible 0 }
+    RectangleLight { center -1.8 2.55 0.80 u 1.25 0 0 v 0 0 0.95 emission 6.8 5.4 3.8 visible 0 }
+    RectangleLight { center -1.78 2.85 -1.18 u 0.14 0 0 v 0 0 0.14 emission 150 126 78 visible 0 }
+    RectangleLight { center -0.68 0.82 0.16 u -0.0468 0 0.0376 v -0.0255 0.0193 -0.0317 emission 760 620 340 visible 0 }
+    RectangleLight { center 1.08 1.22 0.16 u -0.0468 0 0.0376 v -0.0255 0.0193 -0.0317 emission 580 500 315 visible 0 }
     MaterialIndex 13
     RectangleLight { center -2.65 0.35 -0.10 u 0 0.95 0 v 0 0 1.10 emission 2.2 2.8 3.6 visible 0 }
 }

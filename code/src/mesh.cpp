@@ -262,12 +262,12 @@ void Mesh::loadMaterialLibrary(const std::string &objFilename, const std::string
         if (state.ke.squaredLength() > 0.0f) {
             m->setType(MaterialType::EMISSIVE);
             m->setEmission(state.ke);
+        } else if (isLikelyMirror(state.name, state.ks, state.ns)) {
+            m->setType(MaterialType::MIRROR);
         } else if (isLikelyGlossy(state.ks)) {
             m->setType(MaterialType::GLOSSY);
             float roughness = std::max(0.08f, std::min(0.85f, 1.0f / std::sqrt(std::max(1.0f, state.ns))));
             m->setRoughness(roughness);
-        } else if (isLikelyMirror(state.name, state.ks, state.ns)) {
-            m->setType(MaterialType::MIRROR);
         } else {
             m->setType(MaterialType::DIFFUSE);
         }

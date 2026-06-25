@@ -43,15 +43,15 @@ Group {
     Sphere { center -0.30 1.52 1.78 radius 0.36 }
     MaterialIndex 5
     Transform {
-        Translate -0.18 1.32 -2.045
+        Translate -0.18 1.32 -8.85
         Scale 1.62 1.46 0.060
         TriangleMesh { obj_file ../mesh/uv_cube_nomtl.obj }
     }
     MaterialIndex 6
     RectangleLight {
         center -0.18 1.46 -9.25
-        u 3.65 0.0 0.0
-        v 0.0 3.20 0.0
+        u 5.0 0.0 0.0
+        v 0.0 8.0 0.0
         emission 4.00 3.00 2.00
         visible 0
     }

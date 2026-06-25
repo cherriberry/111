@@ -2,6 +2,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <cmath>
+#include <algorithm>
 #include <fstream>
 #include <string>
 
@@ -547,6 +548,7 @@ Droplet *SceneParser::parseDroplet() {
     Vector3f center(0, 0, 0);
     float radius = 1.0f;
     float stretch = 1.35f;
+    float thickness = 0.0f;
     int preset = 0;
     std::vector<Vector2f> profile;
     getToken(token);
@@ -559,6 +561,8 @@ Droplet *SceneParser::parseDroplet() {
             radius = readFloat();
         } else if (!strcmp(token, "stretch")) {
             stretch = readFloat();
+        } else if (!strcmp(token, "thickness")) {
+            thickness = std::max(0.0f, readFloat());
         } else if (!strcmp(token, "preset")) {
             getToken(token);
             if (!strcmp(token, "goblet") || !strcmp(token, "glass") || !strcmp(token, "cup")) {
@@ -594,9 +598,9 @@ Droplet *SceneParser::parseDroplet() {
     }
     assert(current_material != nullptr);
     if (!profile.empty()) {
-        return new Droplet(center, radius, stretch, current_material, preset, profile);
+        return new Droplet(center, radius, stretch, current_material, preset, profile, thickness);
     }
-    return new Droplet(center, radius, stretch, current_material, preset);
+    return new Droplet(center, radius, stretch, current_material, preset, thickness);
 }
 
 Mesh *SceneParser::parseTriangleMesh() {

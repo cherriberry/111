@@ -426,8 +426,181 @@ __device__ CudaVec3 dropletGradient(const CudaSceneData scene, const CudaDroplet
     return normalize(makeVec(p.x / r, -drdy, p.z / r));
 }
 
+__device__ void dropletProfileYBounds(const CudaSceneData scene, const CudaDroplet &drop,
+                                      float *yMin, float *yMax) {
+    float mn = -1.0f;
+    float mx = 1.0f;
+    if (drop.profileOffset >= 0 && drop.profileCount > 0 &&
+        drop.profileOffset + drop.profileCount <= scene.dropletProfileCount) {
+        mn = scene.dropletProfiles[drop.profileOffset].x;
+        mx = mn;
+        for (int i = 1; i < drop.profileCount; ++i) {
+            float y = scene.dropletProfiles[drop.profileOffset + i].x;
+            mn = fminf(mn, y);
+            mx = fmaxf(mx, y);
+        }
+    }
+    *yMin = mn * drop.radius * drop.stretch;
+    *yMax = mx * drop.radius * drop.stretch;
+}
+
+__device__ bool dropletSurfaceRadius(const CudaSceneData scene, const CudaDroplet &drop, float y,
+                                     float offset, float *surfaceR, float *drdy) {
+    float slope = 0.0f;
+    float outerR = dropletLocalRadius(scene, drop, y, &slope);
+    if (outerR < 0.0f) {
+        if (drdy != nullptr) {
+            *drdy = 0.0f;
+        }
+        return false;
+    }
+    float r = outerR - offset;
+    if (r <= 1e-5f) {
+        if (drdy != nullptr) {
+            *drdy = 0.0f;
+        }
+        return false;
+    }
+    if (surfaceR != nullptr) {
+        *surfaceR = r;
+    }
+    if (drdy != nullptr) {
+        *drdy = slope;
+    }
+    return true;
+}
+
+__device__ float dropletSurfaceField(const CudaSceneData scene, const CudaDroplet &drop,
+                                     const CudaVec3 &p, float offset) {
+    float targetR = 0.0f;
+    if (!dropletSurfaceRadius(scene, drop, p.y, offset, &targetR, nullptr)) {
+        return 1.0f;
+    }
+    float r = sqrtf(p.x * p.x + p.z * p.z);
+    return r - targetR;
+}
+
+__device__ CudaVec3 dropletSurfaceGradient(const CudaSceneData scene, const CudaDroplet &drop,
+                                           const CudaVec3 &p, float offset, float normalSign) {
+    float drdy = 0.0f;
+    dropletSurfaceRadius(scene, drop, p.y, offset, nullptr, &drdy);
+    float r = sqrtf(p.x * p.x + p.z * p.z);
+    CudaVec3 g = r < 1e-6f ? makeVec(0.0f, -drdy, 0.0f)
+                           : makeVec(p.x / r, -drdy, p.z / r);
+    return normalize(g * normalSign);
+}
+
+__device__ bool intersectDropletProfileSurface(const CudaSceneData scene, const CudaDroplet &drop,
+                                               const CudaVec3 &o, const CudaVec3 &d,
+                                               float offset, float normalSign, float tMin, float maxT,
+                                               float *bestT, CudaVec3 *bestNormal) {
+    bool found = false;
+    float prevT = tMin;
+    float prevF = dropletSurfaceField(scene, drop, o + d * prevT, offset);
+    const int steps = 240;
+    for (int i = 1; i <= steps; ++i) {
+        float t1 = float(i) * maxT / float(steps);
+        float f1 = dropletSurfaceField(scene, drop, o + d * t1, offset);
+        if (prevF * f1 <= 0.0f) {
+            float a = prevT;
+            float b = t1;
+            float fa = prevF;
+            for (int it = 0; it < 24; ++it) {
+                float m = 0.5f * (a + b);
+                float fm = dropletSurfaceField(scene, drop, o + d * m, offset);
+                if (fa * fm <= 0.0f) {
+                    b = m;
+                } else {
+                    a = m;
+                    fa = fm;
+                }
+            }
+            float t = 0.5f * (a + b);
+            CudaVec3 p = o + d * t;
+            float yMin = 0.0f;
+            float yMax = 0.0f;
+            dropletProfileYBounds(scene, drop, &yMin, &yMax);
+            if (t > tMin && t < *bestT && p.y >= yMin - 1e-4f && p.y <= yMax + 1e-4f) {
+                *bestT = t;
+                *bestNormal = dropletSurfaceGradient(scene, drop, p, offset, normalSign);
+                found = true;
+            }
+        }
+        prevT = t1;
+        prevF = f1;
+    }
+    return found;
+}
+
+__device__ bool intersectDropletCap(const CudaSceneData scene, const CudaDroplet &drop,
+                                    const CudaVec3 &o, const CudaVec3 &d, float y,
+                                    const CudaVec3 &normal, float tMin,
+                                    float *bestT, CudaVec3 *bestNormal) {
+    if (fabsf(d.y) < 1e-6f) {
+        return false;
+    }
+    float t = (y - o.y) / d.y;
+    if (t <= tMin || t >= *bestT) {
+        return false;
+    }
+    CudaVec3 p = o + d * t;
+    float outerR = 0.0f;
+    if (!dropletSurfaceRadius(scene, drop, y, 0.0f, &outerR, nullptr)) {
+        return false;
+    }
+    float innerR = 0.0f;
+    bool hasInner = dropletSurfaceRadius(scene, drop, y, drop.thickness, &innerR, nullptr);
+    float rr = sqrtf(p.x * p.x + p.z * p.z);
+    if (rr > outerR + 1e-4f || (hasInner && rr < innerR - 1e-4f)) {
+        return false;
+    }
+    *bestT = t;
+    *bestNormal = normal;
+    return true;
+}
+
+__device__ bool intersectDropletShell(const CudaSceneData scene, const CudaDroplet &drop,
+                                      const CudaVec3 &origin, const CudaVec3 &dir,
+                                      float tMin, HitData &hit) {
+    CudaVec3 o = origin - drop.center;
+    CudaVec3 d = normalize(dir);
+    float maxT = fminf(hit.t, length(o) + 1.25f * (drop.radius + drop.thickness) * fmaxf(1.0f, drop.stretch));
+    bool found = false;
+    float bestT = hit.t;
+    CudaVec3 bestNormal = makeVec(0.0f, 1.0f, 0.0f);
+
+    found |= intersectDropletProfileSurface(scene, drop, o, d, 0.0f, 1.0f, tMin, maxT,
+                                            &bestT, &bestNormal);
+    found |= intersectDropletProfileSurface(scene, drop, o, d, drop.thickness, -1.0f, tMin, maxT,
+                                            &bestT, &bestNormal);
+
+    float yMin = 0.0f;
+    float yMax = 0.0f;
+    dropletProfileYBounds(scene, drop, &yMin, &yMax);
+    found |= intersectDropletCap(scene, drop, o, d, yMax, makeVec(0.0f, 1.0f, 0.0f), tMin,
+                                 &bestT, &bestNormal);
+    found |= intersectDropletCap(scene, drop, o, d, yMin, makeVec(0.0f, -1.0f, 0.0f), tMin,
+                                 &bestT, &bestNormal);
+
+    if (!found) {
+        return false;
+    }
+    CudaVec3 local = normalize(o + d * bestT);
+    hit.t = bestT;
+    hit.normal = normalize(bestNormal);
+    hit.material = drop.material;
+    hit.uv = makeVec2(0.5f + atan2f(local.z, local.x) / (2.0f * kPi),
+                      0.5f - asinf(fmaxf(-1.0f, fminf(1.0f, local.y))) / kPi);
+    hit.hasUv = 1;
+    return true;
+}
+
 __device__ bool intersectDroplet(const CudaSceneData scene, const CudaDroplet &drop, const CudaVec3 &origin,
                                  const CudaVec3 &dir, float tMin, HitData &hit) {
+    if (drop.thickness > 0.0f) {
+        return intersectDropletShell(scene, drop, origin, dir, tMin, hit);
+    }
+
     CudaVec3 o = origin - drop.center;
     CudaVec3 d = normalize(dir);
     float maxT = fminf(hit.t, length(o) + 1.25f * drop.radius * fmaxf(1.0f, drop.stretch));
@@ -436,7 +609,7 @@ __device__ bool intersectDroplet(const CudaSceneData scene, const CudaDroplet &d
     bool found = false;
     float bestT = hit.t;
     CudaVec3 bestNormal = makeVec(0.0f, 1.0f, 0.0f);
-    const int steps = 160;
+    const int steps = 240;
     for (int i = 1; i <= steps; ++i) {
         float t1 = float(i) * maxT / float(steps);
         float f1 = dropletField(scene, drop, o + d * t1);
@@ -444,7 +617,7 @@ __device__ bool intersectDroplet(const CudaSceneData scene, const CudaDroplet &d
             float a = prevT;
             float b = t1;
             float fa = prevF;
-            for (int it = 0; it < 22; ++it) {
+            for (int it = 0; it < 28; ++it) {
                 float m = 0.5f * (a + b);
                 float fm = dropletField(scene, drop, o + d * m);
                 if (fa * fm <= 0.0f) {
@@ -882,8 +1055,12 @@ __device__ BDPTVertex makeInvalidVertex() {
 }
 
 __device__ int generateCameraSubpath(const CudaSceneData scene, CudaVec3 origin, CudaVec3 dir,
-                                     unsigned int &rng, BDPTVertex *vertices, int maxVertices) {
+                                     unsigned int &rng, BDPTVertex *vertices, int maxVertices,
+                                     CudaVec3 *escapedRadiance) {
     CudaVec3 beta = makeVec(1.0f, 1.0f, 1.0f);
+    if (escapedRadiance != nullptr) {
+        *escapedRadiance = makeVec(0.0f, 0.0f, 0.0f);
+    }
     int count = 0;
     for (int depth = 0; depth < scene.maxDepth && count < maxVertices; ++depth) {
         HitData hit;
@@ -891,6 +1068,9 @@ __device__ int generateCameraSubpath(const CudaSceneData scene, CudaVec3 origin,
         hit.material = -1;
         hit.hasUv = 0;
         if (!intersectScene(scene, origin, dir, kEps, hit)) {
+            if (escapedRadiance != nullptr && (count == 0 || vertices[count - 1].delta)) {
+                *escapedRadiance = *escapedRadiance + beta * environmentColor(scene, dir);
+            }
             break;
         }
         if (hit.material < 0 || hit.material >= scene.materialCount) {
@@ -1184,13 +1364,16 @@ __device__ CudaVec3 traceBDPTApprox(const CudaSceneData scene, CudaVec3 origin, 
         cameraPath[i] = makeInvalidVertex();
         lightPath[i] = makeInvalidVertex();
     }
-    int cameraCount = generateCameraSubpath(scene, origin, dir, rng, cameraPath, kMaxVertices);
+    CudaVec3 escapedRadiance = makeVec(0.0f, 0.0f, 0.0f);
+    int cameraCount = generateCameraSubpath(scene, origin, dir, rng, cameraPath, kMaxVertices, &escapedRadiance);
     if (cameraCount <= 0) {
         return environmentColor(scene, dir);
     }
-    CudaVec3 radiance = makeVec(0.0f, 0.0f, 0.0f);
-    if (cameraPath[0].emissive) {
-        radiance = radiance + cameraPath[0].beta * cameraPath[0].material.emission;
+    CudaVec3 radiance = escapedRadiance;
+    for (int ci = 0; ci < cameraCount; ++ci) {
+        if (cameraPath[ci].emissive && (ci == 0 || cameraPath[ci - 1].delta)) {
+            radiance = radiance + cameraPath[ci].beta * cameraPath[ci].material.emission;
+        }
     }
     for (int ci = 0; ci < cameraCount; ++ci) {
         radiance = radiance + connectBDPTToLight(scene, cameraPath[ci], ci + 1, rng);
