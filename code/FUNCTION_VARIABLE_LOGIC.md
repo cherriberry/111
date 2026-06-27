@@ -659,13 +659,633 @@ CUDA glass 色散关键变量：
 | 景深 | 相机在圆形光圈采样起点，ray 指向焦平面。 | `camera.hpp`, `cuda_renderer_kernel.cu` |
 | 抗锯齿 | 多 SPP 时 `dx/dy` 像素内随机 jitter。 | `renderer.cpp`, `renderKernel` |
 | Gamma 校正 | 输出前 `pow(color, 1/2.2)`。 | `toneMap`, `renderKernel` |
-| Firefly clamp | 每通道限制到 `fireflyClamp`。 | `Renderer::render`, `renderKernel` |
+| Firefly clamp | CPU 每通道限制到 `fireflyClamp`；CUDA 按最大通道比例缩放整条样本贡献。 | `Renderer::render`, `renderKernel` |
 | 后处理亮点滤波 | 3x3 邻域中检测过亮中心点，用邻域较暗平均替换。 | `postFilterImage` |
 | OpenMP | CPU 像素循环 `#pragma omp parallel for schedule(dynamic)`。 | `renderer.cpp` |
 | CUDA 并行 | 一个 CUDA thread 渲染一个像素。 | `renderKernel` |
 | 近似 BDPT | 相机/光源子路径 + 顶点连接 + 直接连光 + 简化权重。 | `renderer.cpp`, `cuda_renderer_kernel.cu` |
 
-## 10. 当前实现边界
+## 10. 按 `report.md` 功能点整理的实现逻辑
+
+本节按 `report.md` 中出现的功能点重新归档。每个功能点都给出：功能原理、入口/开关、主要函数路径、CPU 与 CUDA 差异、当前实现边界。答辩时可以优先看本节，再回到前面模块章节查变量细节。
+
+### 10.1 总体渲染入口、参数和后端选择
+
+**原理**：程序先把命令行、场景文件和默认 preset 合并成 `RenderOptions`，再由 `Renderer` 统一选择 CPU 或 CUDA 后端。CPU 后端直接遍历像素；CUDA 后端先把 C++ 对象图拍平成连续数组，再启动 GPU kernel。
+
+**函数路径**：
+
+1. `code/src/main.cpp::main`
+   - 读取输入场景和输出路径。
+   - 解析 `--mode`、`--spp`、`--max-depth`、`--cuda`、`--mis`、`--fresnel`、`--cos-weighted`、`--environment` 等参数。
+   - 把 `--bvh`、`--mesh-uv`、`--mesh-normals` 写入 `Mesh::useBVH/useTexCoords/useVertexNormals`。
+   - 把 `--textures`、`--normal-maps`、`--ggx-sampling` 写入 `Material::useTextures/useNormalMaps/useGGXSampling`。
+2. `code/src/main.cpp::makeInternalRenderOptions`
+   - 根据文件名/输出名设置默认 preset，例如 `whitted` 输出走 `WHITTED`，`path_no_nee` 输出走 `PATH`，默认走 `PATH_NEE`。
+3. `code/src/scene_parser.cpp::SceneParser::parseFile`
+   - 读取相机、背景、光源、材质和根 `Group`。
+4. `code/src/renderer.cpp::Renderer::render`
+   - 若 `options.cuda=true`，先调用 `code/src/cuda_renderer.cpp::renderCuda`。
+   - CUDA 成功则返回；失败时回退 CPU。
+   - CPU 路径按像素和 SPP 采样，按 `RenderMode` 分发到 `traceRaycast`、`traceWhitted`、`tracePath` 或 `traceBDPT`。
+5. `code/src/cuda_renderer.cpp::renderCuda`
+   - 调用 `collectObject` 导出场景。
+   - 构建 CUDA 三角形 BVH。
+   - 填充 `CudaSceneData`，再调用 `code/src/cuda_renderer_kernel.cu::launchCudaRender`。
+6. `code/src/cuda_renderer_kernel.cu::renderKernel`
+   - 每个 CUDA thread 渲染一个像素，循环 `spp` 次采样并写入输出数组。
+
+### 10.2 Raycast/PA1 兼容路径
+
+**原理**：Raycast 是原 PA1 的一次求交和局部光照路径，不递归，不做全局光照。它用于旧测试场景兼容和验证基础几何求交。
+
+**函数路径**：
+
+- `code/src/main.cpp::makeInternalRenderOptions`：检测 `scene01_` 到 `scene07_` 时设置 `RenderMode::RAYCAST`。
+- `code/src/renderer.cpp::Renderer::render`：`options.mode == RenderMode::RAYCAST` 时调用 `traceRaycast`。
+- `code/src/renderer.cpp::Renderer::traceRaycast`：
+  - `scene->getGroup()->intersect(ray, hit, 0.0f)` 找最近交点。
+  - 未命中返回 `SceneParser::background_color`。
+  - 命中后遍历 `scene->getLight(li)`，调用 `Light::getIllumination` 和 `Material::Shade`。
+  - 若材质 emissive，额外加 `Material::getEmission()`。
+
+**边界**：CUDA kernel 中 `scene.mode == 0 || scene.mode == 1` 都走 `traceWhitted`，没有单独实现完全等价的 CUDA Raycast 分支。
+
+### 10.3 Whitted-style Ray Tracing：反射、折射和阴影
+
+**原理**：Whitted-style 从相机发出主光线，命中表面后对镜面和玻璃做递归 delta 路径，对 diffuse/glossy 等非 delta 材质只计算传统点光源/方向光的直接光照和 shadow ray。它适合展示清晰反射、折射和硬阴影。
+
+**CPU 函数路径**：
+
+1. `code/src/main.cpp::parseMode`：`--mode whitted` 映射到 `RenderMode::WHITTED`。
+2. `code/src/renderer.cpp::Renderer::render`：调用 `traceWhitted(ray, 0)`。
+3. `code/src/renderer.cpp::Renderer::traceWhitted`
+   - 深度达到 `options.maxDepth` 返回黑色。
+   - `Group::intersect` 找最近交点。
+   - emissive 材质直接返回 `Material::getEmission()`。
+   - mirror：`Material::reflect` 计算反射方向，递归 `traceWhitted`，乘 `specularColor` 或 `diffuseColor`。
+   - glass：`Material::refract` 按 Snell 定律算折射；全反射时用 `Material::reflect`；递归结果乘玻璃 tint。
+   - 非 delta 材质：遍历 `Light`，用 `Renderer::occluded` 做 shadow ray，无遮挡时调用 `Material::Shade`。
+4. `code/include/material.hpp::Material::Shade`
+   - 使用 `shadeNormal` 得到 shading normal。
+   - 计算 Lambert diffuse 和 Phong-style specular。
+
+**CUDA 函数路径**：
+
+- `code/src/cuda_renderer_kernel.cu::renderKernel`：`scene.mode == 1` 时调用 `traceWhitted`。
+- `code/src/cuda_renderer_kernel.cu::traceWhitted`：
+  - mirror/glass 统一调用 `sampleBSDF` 更新方向和 throughput。
+  - 非 delta 材质调用 `estimateDirectLight`，用矩形光源采样替代传统 `Light` 数组。
+- `code/src/cuda_renderer_kernel.cu::sampleBSDF`：实现 mirror、glass、diffuse、glossy 的采样。
+
+**边界**：CPU Whitted 使用点/方向光 shadow ray；CUDA Whitted 使用矩形面光源 NEE。两者展示目标一致，但光源路径不完全相同。
+
+### 10.4 Path Tracing 与 Russian Roulette
+
+**原理**：Path tracing 用 Monte Carlo 估计渲染方程。每次命中表面后，按材质 BSDF 随机采样下一跳方向，路径 throughput 累乘 `BRDF * cos / pdf`。从第 3 跳开始用 Russian roulette 随机终止低贡献路径，存活路径除以存活概率保持期望不变。
+
+**CPU 函数路径**：
+
+1. `code/src/renderer.cpp::Renderer::render`：`RenderMode::PATH` 或 `PATH_NEE` 调用 `tracePath(ray, 0, rng, true)`。
+2. `code/src/renderer.cpp::Renderer::tracePath`
+   - 未命中返回背景色。
+   - 命中 emissive：第一跳、上一跳 delta 或普通 `PATH` 模式时计入 emission；`PATH_NEE` 的非 delta 命中光源不重复计数。
+   - `PATH_NEE` 且当前材质非 delta 时调用 `estimateDirectLight`。
+   - 调用 `Material::sampleBSDF` 采样下一跳。
+   - `depth >= 3` 时按 `options.rrProb` 或样本权重最大通道做 Russian roulette。
+   - 递归追踪下一跳并累加 `sample.weight * incoming / rr`。
+3. `code/include/material.hpp::Material::sampleBSDF`
+   - mirror/glass 返回 delta 样本。
+   - diffuse 用半球采样。
+   - glossy 可用 GGX half-vector 重要性采样。
+
+**CUDA 函数路径**：
+
+- `code/src/cuda_renderer_kernel.cu::renderKernel`：`scene.mode == 2/3` 调用 `tracePath`。
+- `code/src/cuda_renderer_kernel.cu::tracePath`：
+  - 用迭代循环维护 `radiance`、`throughput`、`lastDelta`。
+  - miss ray 调用 `environmentColor`，可返回环境贴图。
+  - `scene.mode == 3` 时执行 NEE。
+  - 可在 MIS 开启时额外处理 BSDF-hit-light。
+  - Russian roulette 和 CPU 同样从深度 3 开始。
+
+### 10.5 NEE：矩形面光源显式采样
+
+**原理**：普通 path tracing 需要随机路径恰好命中光源才有直接光贡献，噪声大。NEE 在非 delta 表面显式采样一个矩形面光源点，把面积 pdf 转为立体角 pdf，用 `emission * BRDF * cos / pdf` 估计直接光。
+
+**函数路径**：
+
+1. `code/src/scene_parser.cpp::SceneParser::parseRectangleLight`
+   - 解析 `center/u/v/emission/visible/sampleBounds`。
+   - 创建 emissive `Material` 和 `RectangleLight`。
+2. `code/include/group.hpp::Group::collectEmitters`
+   - `Renderer` 构造时收集 `isEmitter() && area() > 0` 的对象。
+3. `code/include/rectangle_light.hpp::RectangleLight::sampleSurface`
+   - 在 `sampleBounds` 指定的矩形局部窗口内均匀采样点。
+   - 返回 `SurfaceSample::pdfArea = 1 / sampleArea`。
+4. CPU：`code/src/renderer.cpp::Renderer::estimateDirectLight`
+   - 随机选一个 emitter。
+   - 计算 `wi`、`distance2`、`cosSurface`、`cosLight`。
+   - 用 `Renderer::occluded` 检查遮挡。
+   - `lightPdf = lightSample.pdfArea * selectPdf * distance2 / cosLight`。
+   - 调用 `Material::evaluateBRDF`，累加直接光。
+5. CUDA：`code/src/cuda_renderer_kernel.cu::estimateDirectLight`
+   - 采样 `CudaRectLight`。
+   - 使用 `visibilityTransmittance`，因此 CUDA NEE 可以让连接线穿过 glass 并乘 tint。
+   - 若 `scene.useMIS` 开启，用 light pdf 与 BSDF pdf 做 power heuristic。
+
+**边界**：CPU `estimateDirectLight` 使用普通 `occluded`，遇到玻璃也会被当作遮挡；CPU BDPT 连接和 CUDA NEE/BDPT 使用 `visibilityTransmittance` 支持透明可见性。
+
+### 10.6 Glossy BRDF 与 GGX/Cook-Torrance
+
+**原理**：glossy 材质用微表面模型表达粗糙镜面。BRDF 包含 GGX 法线分布项 `D`、Smith 几何遮蔽项 `G`、Schlick Fresnel 项 `F`，再加 diffuse 项。`roughness` 越小，高光越尖锐。
+
+**函数路径**：
+
+- 材质解析：`code/src/scene_parser.cpp::SceneParser::parseMaterial` 读取 `type glossy`、`roughness`、`specularColor`。
+- MTL 推断：`code/src/mesh.cpp::Mesh::loadMaterialLibrary` 根据 `Ks/Ns` 把材质设为 `GLOSSY`，并把 `Ns` 转换成 roughness。
+- CPU BRDF：`code/include/material.hpp::Material::evaluateBRDF`。
+- CPU pdf：`code/include/material.hpp::Material::pdfBRDF`。
+- CPU 采样：`code/include/material.hpp::Material::sampleBSDF` 和 `sampleGGXReflection`。
+- CUDA BRDF：`code/src/cuda_renderer_kernel.cu::evaluateBRDF`。
+- CUDA pdf：`code/src/cuda_renderer_kernel.cu::pdfBRDF`。
+- CUDA 采样：`code/src/cuda_renderer_kernel.cu::sampleGGXReflection` 和 `sampleBSDF`。
+
+**相关开关**：`--ggx-sampling` / `--brdf-sampling` 写入 `Material::useGGXSampling` 和 `RenderOptions::useGGXSampling`，CUDA 侧对应 `CudaSceneData::useGGXSampling`。
+
+### 10.7 GGX/BRDF 重要性采样
+
+**原理**：glossy 高光集中在镜面方向附近，uniform hemisphere 很难稳定采到高贡献方向。GGX 重要性采样先采样 half-vector，再把入射方向关于 half-vector 反射得到下一跳，使采样分布贴近 BRDF 高光分布。
+
+**函数路径**：
+
+- CPU：`code/include/material.hpp::Material::sampleGGXReflection`
+  - 构造 tangent/bitangent。
+  - 根据 GGX 分布采样 `theta/phi` 得到 half-vector。
+  - `Material::reflect(-wo, h)` 得到反射方向。
+  - `Material::pdfBRDF` 返回 `D * ndoth / (4 * vdoth)`。
+- CUDA：`code/src/cuda_renderer_kernel.cu::sampleGGXReflection` 和 `pdfBRDF`
+  - 逻辑与 CPU 对齐。
+  - `sampleBSDF` 中 `scene.useGGXSampling` 决定 glossy 走 GGX 还是 uniform。
+
+**边界**：该采样主要优化 glossy 材质；diffuse 的 cosine-weighted 是另一个独立开关。
+
+### 10.8 基本几何求交与 Transform
+
+**原理**：所有几何体继承 `Object3D` 并实现 `intersect`。`Group` 遍历子对象并让 `Hit` 保留最近交点。`Transform` 把世界射线变到对象局部空间求交，再把法线变回世界空间。
+
+**函数路径**：
+
+- 根遍历：`code/include/group.hpp::Group::intersect`。
+- 球体：`code/include/sphere.hpp::Sphere::intersect`
+  - 用二次方程/投影法求射线与球交点。
+  - 命中后生成球面法线和 UV。
+- 平面：`code/include/plane.hpp::Plane::intersect`
+  - 用 `t = (offset - dot(origin, normal)) / dot(dir, normal)`。
+- 三角形：`code/include/triangle.hpp::Triangle::intersect`
+  - 先与三角形所在平面求交。
+  - 再用行列式形式求重心坐标 `alpha/beta/gamma`。
+  - 根据重心坐标插值顶点法线和 UV。
+- 变换：`code/include/transform.hpp::Transform::intersect`
+  - 使用 world-to-object 矩阵变换 ray。
+  - 子对象命中后用逆转置矩阵变换法线。
+- CUDA：`code/src/cuda_renderer.cpp::collectObject`
+  - 把 `Sphere/Plane/Triangle/Mesh/Droplet/RectangleLight/Transform` 导出为 CUDA 结构。
+  - `Transform` 通过 `objectToWorld * transform->getObjectToWorld()` 累积。
+- CUDA 求交：`code/src/cuda_renderer_kernel.cu::intersectSphere/intersectPlane/intersectTriangle/intersectScene`。
+
+### 10.9 OBJ 网格、MTL、UV 和顶点法线
+
+**原理**：OBJ 文件提供顶点 `v`、纹理坐标 `vt`、法线 `vn` 和面 `f`。加载器把多边形扇形三角化，每个三角形记录顶点/UV/法线/材质索引。求交时用重心坐标插值 UV 与顶点法线。
+
+**函数路径**：
+
+1. 场景解析：`code/src/scene_parser.cpp::SceneParser::parseTriangleMesh`
+   - 读取 OBJ 路径。
+   - 读取 `skipObjects/skipMaterials/generateMissingVertexNormals/ignoreMaterials` 等选项。
+   - 构造 `Mesh`。
+2. OBJ 加载：`code/src/mesh.cpp::Mesh::Mesh`
+   - 读取 `mtllib/usemtl/o/g/v/vt/vn/f`。
+   - `parseFaceVertex` 解析 `v/vt/vn`、`v//vn`、`v/vt`。
+   - 多边形用 fan triangulation 拆成三角形。
+3. MTL 加载：`code/src/mesh.cpp::Mesh::loadMaterialLibrary`
+   - 读取 `Kd/Ks/Ke/Ns/map_Kd/normalMap`。
+   - 根据 `Ke` 设 emissive，根据名称和 `Ks/Ns` 推断 mirror/glossy。
+   - 用 `Image::LoadImage` 加载贴图和法线贴图。
+4. 法线生成：`code/src/mesh.cpp::Mesh::generateVertexNormals`
+   - 对每个顶点累加相邻三角形面积法线，再归一化。
+   - 把 `triIndex.normal[i]` 指向对应顶点。
+5. CPU 求交：`code/src/mesh.cpp::Mesh::makeTriangle` + `code/include/triangle.hpp::Triangle::intersect`
+   - 根据 `Mesh::useVertexNormals/useTexCoords` 决定是否带顶点法线和 UV。
+6. CUDA 导出：`code/src/cuda_renderer.cpp::collectObject` 的 `Mesh` 分支
+   - 遍历 `mesh->t`，根据 `Mesh::useVertexNormals/useTexCoords` 取 `vn/vt`。
+   - 调用 `addTriangle` 导出 `CudaTriangle`。
+7. CUDA 求交：`code/src/cuda_renderer_kernel.cu::intersectTriangle`
+   - Moller-Trumbore 风格重心坐标求交。
+   - 根据 `hasNormals/hasTexCoords` 插值 normal/uv。
+
+**相关开关**：`--mesh-uv`、`--mesh-normals` 控制是否使用 OBJ UV 和顶点法线。
+
+### 10.10 BVH 加速结构
+
+**原理**：BVH 用层次 AABB 包围三角形集合。求交时先测 ray 与包围盒是否相交，不相交则跳过整棵子树，从而减少三角形求交次数。图像结果理论上应基本一致，主要提升渲染时间。
+
+**CPU 函数路径**：
+
+- 构建入口：`code/src/mesh.cpp::Mesh::buildBVH`。
+- 递归构建：`code/src/mesh.cpp::Mesh::buildBVHRecursive`
+  - 计算当前节点所有三角形的 bounds。
+  - 叶子阈值为 4。
+  - 非叶子按三角形 centroid 包围盒最长轴分裂，用 `std::nth_element` 二分。
+- AABB 求交：`code/src/mesh.cpp::Mesh::intersectBounds`。
+- 遍历：`code/src/mesh.cpp::Mesh::intersectNode`
+  - 先测节点 bounds。
+  - 叶子中调用 `makeTriangle(...).intersect(...)`。
+- 总入口：`code/src/mesh.cpp::Mesh::intersect`
+  - `Mesh::useBVH && !bvhNodes.empty()` 时走 BVH，否则暴力遍历。
+
+**CUDA 函数路径**：
+
+- Host 构建：`code/src/cuda_renderer.cpp::buildBVHRecursive`
+  - 对导出的 `CudaTriangle` 和 `triIndices` 构建 BVH。
+- Kernel 遍历：`code/src/cuda_renderer_kernel.cu::intersectTrianglesBVH`
+  - `scene.useBVH` 关闭时遍历所有三角形。
+  - 开启时用固定大小栈遍历 `CudaBVHNode`。
+- AABB 测试：`code/src/cuda_renderer_kernel.cu::intersectBounds`。
+
+**相关开关**：`--bvh` 写入 `Mesh::useBVH` 和 `CudaSceneData::useBVH`。
+
+### 10.11 Bezier 轮廓旋转曲面 / 参数曲面展示
+
+**原理**：`Droplet` 不是通用 Bezier patch，而是“二维 Bezier/折线轮廓绕 y 轴旋转”的曲面。二维 profile 点表示 `(normalized y, normalized radius)`。求交时把曲面写成隐式场 `F(p)=sqrt(x^2+z^2)-r(y)`，沿 ray 分段扫描寻找符号变化，再二分细化交点。
+
+**函数路径**：
+
+1. 场景解析：`code/src/scene_parser.cpp::SceneParser::parseDroplet`
+   - 读取 `center/radius/stretch/thickness/preset/profile`。
+   - 构造 `Droplet`。
+2. CPU profile 计算：`code/include/droplet.hpp`
+   - `usesBezierProfile` 判断点数是否满足 `3n+1`。
+   - `bezierPoint` 和 `bezierDerivative` 计算三次 Bezier 点与导数。
+   - `bezierRadius` 给定高度 `yy` 反求 Bezier 参数 `t`，得到半径和 `dr/dy`。
+   - `localRadius` 统一处理 Bezier profile 或折线 profile。
+3. CPU 求交：`code/include/droplet.hpp::Droplet::intersect`
+   - 对薄实体调用 `intersectShell`。
+   - 普通曲面调用 `field` 扫描符号变化。
+   - 命中后用 `gradient` 计算法线，用 `dropletUV` 生成 UV。
+4. 厚壳：`intersectShell/intersectProfileSurface/intersectCap`
+   - 分别处理外表面、内表面和上下端盖。
+5. CUDA 导出：`code/src/cuda_renderer.cpp::collectObject` 的 `Droplet` 分支
+   - 导出 `CudaDroplet` 和 `dropletProfiles`。
+6. CUDA 求交：`code/src/cuda_renderer_kernel.cu`
+   - `dropletBezierRadius/dropletLocalRadius/dropletField/dropletGradient` 对应 CPU 逻辑。
+   - `intersectDropletProfileSurface/intersectDropletCap/intersectDropletShell/intersectDroplet` 执行 ray marching + 二分。
+
+**边界**：该功能可称为 Bezier 轮廓旋转曲面或参数曲面建模展示，不应描述为任意 Bezier patch/NURBS 通用求交。
+
+### 10.12 纹理贴图
+
+**原理**：命中点携带 UV 后，材质颜色不再只用常量 `diffuseColor`，而是从图片中采样，再与材质底色组合。CPU 侧使用最近邻采样，CUDA 侧使用双线性采样。
+
+**函数路径**：
+
+- 场景材质贴图：`code/src/scene_parser.cpp::SceneParser::parseMaterial`
+  - 读取 `texture` 或相关字段后调用 `Image::LoadImage`。
+- MTL 贴图：`code/src/mesh.cpp::Mesh::loadMaterialLibrary`
+  - 读取 `map_Kd`，调用 `Material::setTexture`。
+- CPU UV 来源：
+  - `Sphere::intersect` 生成球面 UV。
+  - CPU `Plane::intersect` 只写入法线，不生成 UV；CUDA `intersectPlane` 为平面贴图展示生成了简单平面 UV。
+  - `Triangle::intersect` 根据重心坐标插值 UV。
+  - `Droplet::dropletUV` 生成旋转曲面 UV。
+- CPU 采样：`code/include/material.hpp::Material::diffuseAt` -> `sampleImage`
+  - `Material::useTextures=false` 或没有 UV 时回退常量色。
+- CUDA 上传：`code/src/cuda_renderer.cpp::textureIndex` 和 `materialIndex`
+  - 去重注册贴图，把像素复制到 `CudaTexture`。
+- CUDA 采样：`code/src/cuda_renderer_kernel.cu::sampleTexture`
+  - UV wrapping。
+  - 双线性插值。
+- CUDA 材质颜色：`code/src/cuda_renderer_kernel.cu::materialDiffuseAt`。
+
+**相关开关**：`--textures` 控制 CPU `Material::useTextures` 和 CUDA `scene.useTextures`。
+
+### 10.13 法线贴图
+
+**原理**：法线贴图不改变几何交点，只把贴图 RGB 映射到 `[-1,1]` 的局部法线扰动，再转换到世界空间 shading normal，用于改变光照计算。
+
+**函数路径**：
+
+- 场景材质：`code/src/scene_parser.cpp::SceneParser::parseMaterial` 读取 `normalMap`。
+- MTL：`code/src/mesh.cpp::Mesh::loadMaterialLibrary` 读取 `map_Bump/map_bump/bump/map_Kn/norm/normalMap`。
+- CPU：`code/include/material.hpp::Material::shadeNormal`
+  - `sampleImage(normalMap, uv) * 2 - 1` 得到 mapped normal。
+  - 用几何法线临时构造 `tangent/bitangent`。
+  - 返回扰动后的世界法线。
+- CUDA：`code/src/cuda_renderer_kernel.cu::materialNormalAt`
+  - 调用 `sampleTexture`。
+  - 调用 `tangentToWorld` 转世界法线。
+- 使用位置：
+  - CPU `tracePath/generateCameraSubpath/generateLightSubpath` 命中后调用 `material->shadeNormal(hit)`。
+  - CUDA `tracePath/traceWhitted/generateCameraSubpath/generateLightSubpath` 调用 `materialNormalAt`。
+
+**相关开关**：`--normal-maps` 控制 CPU `Material::useNormalMaps` 和 CUDA `scene.useNormalMaps`。
+
+**边界**：当前 tangent frame 由几何法线临时构造，没有基于 UV 导数计算真正的 tangent space。
+
+### 10.14 Fresnel 玻璃折反射
+
+**原理**：真实玻璃的反射比例会随入射角变化，掠射角反射更强。CUDA 侧使用 Schlick 近似计算反射概率 `kr`，再随机选择反射或折射路径。
+
+**函数路径**：
+
+- 参数入口：`code/src/main.cpp::main` 解析 `--fresnel`，写入 `RenderOptions::fresnel`。
+- CUDA 数据：`code/src/cuda_renderer.cpp::renderCuda` 写入 `CudaSceneData::useFresnel`。
+- Fresnel 函数：`code/src/cuda_renderer_kernel.cu::fresnelSchlick`。
+- CUDA glass 采样：`code/src/cuda_renderer_kernel.cu::sampleBSDF`
+  - `mat.type == 2` 表示 glass。
+  - 先计算 reflected 和 refracted。
+  - 全反射时只走 reflected。
+  - `scene.useFresnel` 开启时，用 `rand01(rng) < kr` 选择反射，否则折射。
+
+**CPU 路径**：
+
+- `code/src/renderer.cpp::Renderer::traceWhitted` 和 `tracePath` 的普通 glass 分支使用 `Material::refract`，全反射时用 `Material::reflect`。
+- CPU 没有接入 `options.fresnel` 概率选择，因此报告中应注明 Fresnel 主要由 CUDA 后端展示。
+
+### 10.15 色散
+
+**原理**：色散通过让不同颜色通道使用不同折射率来产生颜色分离。红/绿/蓝通道分别使用 `ior + dispersion`、`ior`、`ior - dispersion` 的近似。
+
+**函数路径**：
+
+- 材质参数：`code/src/scene_parser.cpp::SceneParser::parseMaterial` 读取玻璃 `ior` 和 `dispersion`。
+- 命令行：`code/src/main.cpp::main` 解析 `--dispersion`。
+- CPU：`code/src/renderer.cpp::Renderer::tracePath`
+  - 若 `options.dispersion && material->getType()==GLASS && material->getDispersion()>0`。
+  - 首次遇到色散玻璃时对 RGB 三个通道分别递归。
+  - `spectralChannel` 防止递归中重复拆分。
+  - 每个通道只写回对应颜色分量。
+- CUDA：`code/src/cuda_renderer_kernel.cu::sampleBSDF`
+  - `pickSpectralChannel` 随机选 RGB 通道。
+  - 根据通道修改 `ior` 和 `channelMask`。
+  - 首次选择通道时用 `channelScale=3` 保持期望能量近似不变。
+
+**边界**：这是 RGB/离散光谱近似，不是连续波长光谱追踪。
+
+### 10.16 环境映射
+
+**原理**：当 ray 未命中场景几何时，不只返回常量背景，而是根据方向把单位球方向映射到环境贴图 UV。镜面、玻璃和 path tracing 的 miss ray 都能看到环境。
+
+**函数路径**：
+
+- 场景背景：`code/src/scene_parser.cpp::SceneParser::parseBackground`
+  - 读取 `background_color` 和 `environment_texture`。
+- 命令行覆盖：`code/src/main.cpp::main` 解析 `--environment` / `--envmap`。
+- CUDA 加载：`code/src/cuda_renderer.cpp::renderCuda`
+  - 若 `options.environmentTexture` 为 `none/off/0` 则关闭。
+  - 否则优先用命令行贴图，再回退场景 `Background` 中的贴图。
+  - `Image::LoadImage` 加载后通过 `textureIndex` 注册到 `textures`。
+  - 设置 `CudaSceneData::environmentTexture` 和 `useEnvironment`。
+- CUDA 采样：`code/src/cuda_renderer_kernel.cu::environmentColor`
+  - `u = 0.5 + atan2(z, x)/(2pi)`。
+  - `v = 0.5 - asin(y)/pi`。
+  - 调用 `sampleTexture`。
+- 使用位置：
+  - `tracePath` miss ray。
+  - `traceWhitted` miss ray。
+  - `generateCameraSubpath` 的 escaped radiance。
+  - `traceBDPTApprox` camera path 为空时。
+
+**边界**：CPU path/Whitted miss ray 返回 `SceneParser::background_color`，不采样环境贴图；环境映射主要由 CUDA 后端实现。
+
+### 10.17 像素内 Jitter 抗锯齿
+
+**原理**：每个像素不是只在中心采样，而是在像素面积内随机抖动采样多个子样本并平均。这样等价于对像素面积积分，可以减轻几何边缘阶梯感。
+
+**CPU 函数路径**：
+
+- 开关：`code/src/main.cpp::main` 解析 `--jitter` 到 `RenderOptions::jitter`。
+- 实现：`code/src/renderer.cpp::Renderer::render`
+  - 每个像素每个样本创建独立 `rng`。
+  - `samples == 1 || !options.jitter` 时 `dx=dy=0.5`。
+  - 否则 `dx/dy` 为 `[0,1)` 随机数。
+  - 传给 `Camera::generateRay(Vector2f(x+dx, y+dy), ...)`。
+
+**CUDA 函数路径**：
+
+- `code/src/cuda_renderer_kernel.cu::renderKernel`
+  - `spp == 1` 时中心采样。
+  - `spp > 1` 时 `dx/dy = rand01(rng)`。
+
+**边界**：CUDA 侧当前没有把 `options.jitter` 作为开关传入 `CudaSceneData`，因此 CUDA 下多 SPP 默认都会 jitter。
+
+### 10.18 Cosine-weighted Sampling
+
+**原理**：漫反射积分中有 `cos(theta)` 项。uniform hemisphere 会浪费样本到掠射方向；cosine-weighted 让 pdf 与 `cos(theta)` 成正比，使 diffuse 采样更匹配积分权重。
+
+**函数路径**：
+
+- 参数入口：`code/src/main.cpp::main` 解析 `--cos-weighted`。
+- CUDA 数据：`code/src/cuda_renderer.cpp::renderCuda` 写入 `CudaSceneData::useCosWeighted`。
+- 采样函数：`code/src/cuda_renderer_kernel.cu::cosineSampleHemisphere`
+  - `r = sqrt(r1)`，`phi = 2pi*r2`，`z = sqrt(1-r1)`。
+  - `tangentToWorld` 转到法线半球。
+- BSDF 采样：`code/src/cuda_renderer_kernel.cu::sampleBSDF`
+  - diffuse 材质根据 `scene.useCosWeighted` 在 `cosineSampleHemisphere` 和 `uniformSampleHemisphere` 间切换。
+- pdf：`code/src/cuda_renderer_kernel.cu::pdfBRDF`
+  - diffuse 且开启时返回 `cosI/pi`，否则返回 `1/(2pi)`。
+- BDPT 光源路径：`code/src/cuda_renderer_kernel.cu::generateLightSubpath`
+  - 光源发射方向也根据 `scene.useCosWeighted` 切换，并同步修改 `dirPdf`。
+
+**边界**：CPU diffuse 当前使用 `Material::uniformSampleHemisphere`，cosine-weighted 主要在 CUDA 侧体现。
+
+### 10.19 MIS：Light Sampling 与 BSDF-hit-light 组合
+
+**原理**：同一个直接光贡献可以由“显式采样光源”或“BSDF 采样后命中光源”两种策略得到。MIS 用 power heuristic 按 pdf 给两种策略加权，降低小光源和 glossy 场景中的亮点噪声。
+
+**函数路径**：
+
+- 参数入口：`code/src/main.cpp::main` 解析 `--mis`。
+- CUDA 数据：`code/src/cuda_renderer.cpp::renderCuda` 写入 `CudaSceneData::useMIS`。
+- Light sampling 权重：`code/src/cuda_renderer_kernel.cu::estimateDirectLight`
+  - 计算 `lightPdf`。
+  - 调用 `pdfBRDF` 得到 `bsdfPdf`。
+  - `weight = lightPdf^2 / (lightPdf^2 + bsdfPdf^2)`。
+- BSDF-hit-light 权重：`code/src/cuda_renderer_kernel.cu::tracePath`
+  - BSDF 采样后若命中 emissive 材质，估计该点相对所有矩形光源的 `lightPdf`。
+  - `w = bsdfPdf^2 / (bsdfPdf^2 + lightPdf^2)`。
+  - 额外累加 `emission * brdf * cos * w / bsdfPdf`。
+
+**边界**：MIS 是 CUDA path_nee 功能。CPU `PATH_NEE` 没有 light/BSDF 双策略 MIS；CPU BDPT 的 `bdptMISWeight` 是简化权重，不是 Veach MIS。
+
+### 10.20 Gamma 校正
+
+**原理**：渲染积分在线性空间累积，显示设备通常接近 sRGB/gamma 响应。输出前做 `pow(color, 1/2.2)` 可以避免中间调偏暗。
+
+**函数路径**：
+
+- 参数入口：`code/src/main.cpp::main` 解析 `--gamma` 到 `RenderOptions::gammaCorrect`。
+- CPU：`code/src/renderer.cpp::Renderer::toneMap`
+  - 先把负值截到 0。
+  - `options.gammaCorrect` 开启时每通道 `pow(x, 1/2.2)`。
+  - 最后 `clamp01`。
+- CUDA：`code/src/cuda_renderer_kernel.cu::renderKernel`
+  - 对平均后的颜色执行同样的 gamma。
+  - 写入前 `clamp01`。
+
+### 10.21 景深 / 薄透镜相机
+
+**原理**：pinhole 相机所有 ray 都从相机中心出发。景深模式改为在镜头圆盘上采样 ray origin，并让 ray 指向焦平面上的 `focusPoint`。焦距附近清晰，远离焦平面的物体模糊。
+
+**函数路径**：
+
+- 参数入口：`code/src/main.cpp::main`
+  - `--aperture` 写入 `RenderOptions::apertureRadius`。
+  - `--focus` 写入 `RenderOptions::focusDistance`。
+- CPU：`code/include/camera.hpp::PerspectiveCamera::generateRay(point, rng, apertureRadius, focusDistance)`
+  - 先用 `rayDirection(point)` 计算 pinhole 方向。
+  - `apertureRadius <= 0` 时退化为 pinhole。
+  - `r = apertureRadius * sqrt(rand)`，`theta = 2pi*rand` 做圆盘均匀采样。
+  - `lensOffset = horizontal * ... + up * ...`。
+  - `focusPoint = center + ray_dir * focusDistance`。
+  - ray origin 改为 `center + lensOffset`，方向指向 `focusPoint`。
+- CUDA：`code/src/cuda_renderer_kernel.cu::generateCameraRay`
+  - 与 CPU 相同的圆盘采样和焦点计算。
+
+### 10.22 窗口光、玻璃可见性和背景亮度
+
+**原理**：浴室场景的窗口光主要由矩形面光源和背景/环境共同决定。`RectangleLight::visible` 控制面光源是否作为相机可见几何；`sampleBounds` 可让只在窗口局部区域采样。连接光源或 BDPT 顶点时，透明可见性允许 ray 穿过 glass 并乘玻璃 tint，用于近似彩色玻璃透射。
+
+**函数路径**：
+
+- 场景解析：`code/src/scene_parser.cpp::SceneParser::parseRectangleLight`
+  - 读取 `visible`。
+  - 读取 `sampleBounds` 并调用 `RectangleLight::setSampleBounds`。
+- 面光几何：`code/include/rectangle_light.hpp::RectangleLight::intersect`
+  - `visible=false` 时不参与相机/路径可见求交。
+  - `visible=true` 时可被 ray 命中并显示 emissive 材质。
+- 面光采样：`code/include/rectangle_light.hpp::RectangleLight::sampleSurface`。
+- CPU 透明连接：`code/src/renderer.cpp::Renderer::visibilityTransmittance`
+  - 最多穿过 8 层。
+  - 遇到 glass 乘 `specularColor` tint。
+  - 遇到非 glass 返回黑色。
+  - 用于 `connectToLight` 和 `connectVertices`。
+- CUDA 透明连接：`code/src/cuda_renderer_kernel.cu::visibilityTransmittance`
+  - 用于 CUDA `estimateDirectLight`、`connectBDPTVertices`。
+- 背景/环境：`SceneParser::parseBackground` 和 CUDA `environmentColor`。
+
+**边界**：这是连接线透明透射近似，不是完整焦散求解。CPU 普通 NEE 仍用 `occluded`，透明窗口直接光效果主要在 CUDA NEE 和 BDPT 连接中体现。
+
+### 10.23 近似 BDPT
+
+**原理**：BDPT 同时从相机和光源生成子路径，再尝试连接非 delta 顶点。这样比单向 path tracing 更容易采到部分困难光路。当前实现包含相机子路径、光源子路径、直接连光、相机/光源顶点连接和透明可见性，但没有完整 path-space PDF 与 Veach MIS。
+
+**CPU 函数路径**：
+
+1. `code/src/renderer.cpp::Renderer::render`：`RenderMode::BDPT` 调用 `traceBDPT`。
+2. `code/src/renderer.cpp::Renderer::traceBDPT`
+   - 无 emitter 时回退 `tracePath`。
+   - 调用 `generateCameraSubpath` 得到 camera path。
+   - 计入 specular-emissive 和 escaped background。
+   - 对每个非 delta、非 emissive 相机顶点调用 `connectToLight`。
+   - 生成 `max(1, options.neeSamples)` 条 light subpath。
+   - 对 camera/light 非 delta 顶点调用 `connectVertices`。
+3. `generateCameraSubpath`
+   - 从相机 ray 出发，按 `Material::sampleBSDF` 延伸。
+   - 每个 `BDPTVertex` 记录 `position/normal/prevDir/beta/surfaceColor/material/delta/emissive`。
+4. `generateLightSubpath`
+   - 随机选择一个 emitter 和表面点。
+   - 在光源法线半球采样初始方向。
+   - 初始 `beta = emission * cosLight / (pdfArea * selectPdf * dirPdf)`。
+5. `connectToLight`
+   - 类似 NEE，但乘相机路径顶点 `beta` 和 `bdptMISWeight(cameraDepth, 0)`。
+6. `connectVertices`
+   - 连接两个顶点，计算两端 BRDF、透明可见性和几何项 `cosCamera*cosLight/distance2`。
+7. `bdptMISWeight`
+   - 简化为 `1 / (1 + cameraDepth + lightDepth)`。
+
+**CUDA 函数路径**：
+
+- `code/src/cuda_renderer_kernel.cu::traceBDPTApprox`
+  - 固定 `kMaxVertices = 8`。
+  - 调用 `generateCameraSubpath` 和 `generateLightSubpath`。
+  - 调用 `connectBDPTToLight` 和 `connectBDPTVertices`。
+- 顶点初始化：`makeInvalidVertex`。
+
+**边界**：这是近似 BDPT。没有枚举所有策略，也没有记录完整面积/方向 path pdf，因此不应称为完整物理严格 BDPT。
+
+### 10.24 CUDA 并行与 OpenMP
+
+**原理**：CPU 后端用 OpenMP 并行像素循环；CUDA 后端把像素映射到 GPU thread。CUDA 需要先把场景对象、材质、贴图和 BVH 上传到 GPU。
+
+**CPU/OpenMP 路径**：
+
+- `code/src/main.cpp::main` 解析 `--openmp`。
+- `code/src/renderer.cpp::Renderer::render`
+  - `#pragma omp parallel for schedule(dynamic) if(options.openmp)`。
+  - 每个像素独立渲染，随机种子由 `options.seed + y * width * samples + x * samples + s` 构造。
+
+**CUDA Host 路径**：
+
+- `code/src/renderer.cpp::Renderer::render`：`options.cuda` 时调用 `renderCuda`。
+- `code/src/cuda_renderer.cpp::collectObject`：递归导出对象。
+- `code/src/cuda_renderer.cpp::materialIndex/textureIndex`：去重注册材质和贴图。
+- `code/src/cuda_renderer.cpp::buildBVHRecursive`：为 CUDA 三角形构建 BVH。
+- `code/src/cuda_renderer_kernel.cu::launchCudaRender`
+  - `uploadArray` 上传数组。
+  - 分配 `devicePixels`。
+  - 启动 `renderKernel<<<grid, block>>>`。
+  - `cudaMemcpy` 拷回结果。
+  - `freeScene` 释放 GPU 内存。
+
+**CUDA Kernel 路径**：
+
+- `code/src/cuda_renderer_kernel.cu::renderKernel`
+  - `x/y` 来自 block/thread index。
+  - 每个 thread 循环 `spp` 次。
+  - 根据 `scene.mode` 调用 `traceWhitted`、`tracePath` 或 `traceBDPTApprox`。
+
+### 10.25 Firefly Clamp 与后处理亮点滤波
+
+**原理**：路径追踪中小概率高贡献样本会形成 firefly。clamp 在样本贡献进入像素累积前限制异常亮值；后处理滤波检测孤立高亮像素，用邻域中较稳定的颜色替换。
+
+**函数路径**：
+
+- 参数入口：
+  - `code/src/main.cpp::main` 解析 `--firefly-clamp`。
+  - `--post-filter` 控制后处理。
+- CPU clamp：
+  - `code/src/renderer.cpp::clampFireflyContribution` 每通道限制到 `clampValue`。
+  - `Renderer::render` 对每个 `sampleColor` 累加前调用。
+- CUDA clamp：
+  - `code/src/cuda_renderer_kernel.cu::clampFireflyContribution` 若最大通道超过阈值，则按比例缩放整条颜色，保持色相。
+  - `renderKernel` 对每个样本调用。
+- 后处理：
+  - `code/src/renderer.cpp::Renderer::postFilterImage`
+  - 复制图像。
+  - 对非边界像素取 3x3 邻域亮度中位数。
+  - 若中心亮度显著高于中位数，用邻域内较稳定像素平均替换。
+  - CUDA 成功返回后，`Renderer::render` 仍可对结果执行该 CPU 后处理。
+
+**边界**：clamp 和后处理都会引入偏差，只用于控制最终图中少量异常亮点。
+
+### 10.26 最终展示图的综合链路
+
+**原理**：最终展示图不是单独算法，而是多个功能在同一 CUDA path tracing 场景中的组合：OBJ/MTL、纹理、法线、矩形光源、玻璃折射、色散、Fresnel、glossy/mirror、Bezier 轮廓旋转曲面、gamma、firefly clamp 等。
+
+**函数路径**：
+
+- 场景文件：`code/testcases/scene_cuda_final_showcase.txt`。
+- 入口：`code/src/main.cpp::main` 读取命令行和场景。
+- 场景解析：`SceneParser::parseFile` -> `parsePerspectiveCamera/parseBackground/parseMaterials/parseGroup/parseTriangleMesh/parseRectangleLight/parseDroplet`。
+- CUDA 导出：`code/src/cuda_renderer.cpp::renderCuda` -> `collectObject`。
+- 主渲染：`code/src/cuda_renderer_kernel.cu::renderKernel` -> `tracePath`。
+- 直接光：`estimateDirectLight`。
+- 间接光和材质：`sampleBSDF/evaluateBRDF/materialDiffuseAt/materialNormalAt`。
+- 未命中环境：`environmentColor`。
+- 输出：`launchCudaRender` 拷回像素，`Image::SaveImage` 保存结果。
+
+## 11. 当前实现边界
 
 - BDPT 是近似版，不是完整 Veach BDPT。缺少完整 path-space PDF 和严格 MIS 策略权重。
 - Bezier 曲面是“轮廓旋转曲面”，不是任意 Bezier patch 或 NURBS。

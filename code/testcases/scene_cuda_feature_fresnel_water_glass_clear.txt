@@ -1,0 +1,49 @@
+PerspectiveCamera {
+    center 0 0.42 5.2
+    direction 0 -0.055 -1
+    up 0 1 0
+    angle 32
+    width 1280
+    height 960
+}
+
+Lights { numLights 0 }
+
+Background { color 0.006 0.008 0.012 }
+
+Materials {
+    numMaterials 4
+    Material { type diffuse diffuseColor 0.035 0.038 0.045 }
+    Material { type glass diffuseColor 0.88 0.97 1.00 specularColor 0.88 0.97 1.00 ior 1.333 dispersion 0.0 }
+    Material { type glass diffuseColor 1.00 0.99 0.96 specularColor 1.00 0.99 0.96 ior 1.52 dispersion 0.0 }
+    Material { type diffuse diffuseColor 0.16 0.17 0.18 }
+}
+
+Group {
+    numObjects 21
+    MaterialIndex 0
+    Plane { normal 0 1 0 offset -0.86 }
+    Plane { normal 0 0 1 offset -3.75 }
+    MaterialIndex 3
+    Plane { normal 1 0 0 offset -3.0 }
+    Plane { normal -1 0 0 offset -3.0 }
+    MaterialIndex 1
+    Sphere { center -0.92 -0.05 -0.70 radius 0.78 }
+    MaterialIndex 2
+    Sphere { center 0.92 -0.05 -0.70 radius 0.78 }
+    RectangleLight { center -1.40 0.20 -3.58 u 0.11 0 0 v 0 1.72 0 emission 3.6 3.6 3.6 visible 1 }
+    RectangleLight { center -1.16 0.20 -3.58 u 0.11 0 0 v 0 1.72 0 emission 3.6 0.35 0.22 visible 1 }
+    RectangleLight { center -0.92 0.20 -3.58 u 0.11 0 0 v 0 1.72 0 emission 0.25 3.5 0.75 visible 1 }
+    RectangleLight { center -0.68 0.20 -3.58 u 0.11 0 0 v 0 1.72 0 emission 0.35 0.75 3.8 visible 1 }
+    RectangleLight { center -0.44 0.20 -3.58 u 0.11 0 0 v 0 1.72 0 emission 3.6 3.6 3.6 visible 1 }
+    RectangleLight { center 0.44 0.20 -3.58 u 0.11 0 0 v 0 1.72 0 emission 3.6 3.6 3.6 visible 1 }
+    RectangleLight { center 0.68 0.20 -3.58 u 0.11 0 0 v 0 1.72 0 emission 3.6 0.35 0.22 visible 1 }
+    RectangleLight { center 0.92 0.20 -3.58 u 0.11 0 0 v 0 1.72 0 emission 0.25 3.5 0.75 visible 1 }
+    RectangleLight { center 1.16 0.20 -3.58 u 0.11 0 0 v 0 1.72 0 emission 0.35 0.75 3.8 visible 1 }
+    RectangleLight { center 1.40 0.20 -3.58 u 0.11 0 0 v 0 1.72 0 emission 3.6 3.6 3.6 visible 1 }
+    RectangleLight { center 0.00 1.90 0.35 u 2.20 0 0 v 0 0 0.82 emission 4.8 4.6 4.2 visible 1 }
+    RectangleLight { center -2.55 0.14 -0.75 u 0 1.35 0 v 0 0 0.62 emission 1.6 2.0 3.1 visible 1 }
+    RectangleLight { center 2.55 0.14 -0.75 u 0 1.35 0 v 0 0 0.62 emission 3.0 2.2 1.5 visible 1 }
+    RectangleLight { center 0.00 -0.78 -0.90 u 2.25 0 0 v 0 0 0.14 emission 1.2 1.2 1.1 visible 1 }
+    RectangleLight { center 0.00 0.98 -3.57 u 2.28 0 0 v 0 0.10 0 emission 2.3 2.3 2.3 visible 1 }
+}

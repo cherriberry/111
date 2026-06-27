@@ -1,0 +1,3 @@
+WARNING:    No lights specified
+Rendering mode=path_nee resolution=1280x960 spp=192 maxDepth=12 neeSamples=6 aperture=0 focus=6
+Saved /root/CV/PA1copy/results/fresnel_camera_four_angles/_bmp/04_upper_left_to_lower_right.bmp

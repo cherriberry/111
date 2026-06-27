@@ -92,6 +92,18 @@ __host__ __device__ CudaVec3 clamp01(const CudaVec3 &v) {
                    fminf(1.0f, fmaxf(0.0f, v.z)));
 }
 
+__host__ __device__ CudaVec3 clampFireflyContribution(const CudaVec3 &v, float clampValue) {
+    if (clampValue <= 0.0f) {
+        return v;
+    }
+    float m = fmaxf(v.x, fmaxf(v.y, v.z));
+    if (m <= clampValue) {
+        return v;
+    }
+    float scale = clampValue / fmaxf(m, 1e-6f);
+    return v * scale;
+}
+
 __host__ __device__ float maxComponent(const CudaVec3 &v) {
     return fmaxf(v.x, fmaxf(v.y, v.z));
 }
@@ -167,6 +179,17 @@ struct BSDFSample {
     int valid;
     int delta;
 };
+
+__device__ int pickSpectralChannel(unsigned int &rng) {
+    float r = rand01(rng);
+    if (r < 1.0f / 3.0f) {
+        return 0;
+    }
+    if (r < 2.0f / 3.0f) {
+        return 1;
+    }
+    return 2;
+}
 
 struct BDPTVertex {
     CudaVec3 position;
@@ -922,7 +945,8 @@ __device__ CudaVec3 sampleGGXReflection(const CudaMaterial &mat, const CudaVec3 
 
 __device__ BSDFSample sampleBSDF(const CudaSceneData &scene, const CudaMaterial &mat,
                                  const CudaVec3 &wo, const CudaVec3 &rawNormal,
-                                 const CudaVec3 &surfaceColor, unsigned int &rng) {
+                                 const CudaVec3 &surfaceColor, unsigned int &rng,
+                                 int &spectralChannel) {
     BSDFSample sample;
     sample.direction = makeVec(0.0f, 0.0f, 0.0f);
     sample.weight = makeVec(0.0f, 0.0f, 0.0f);
@@ -942,15 +966,21 @@ __device__ BSDFSample sampleBSDF(const CudaSceneData &scene, const CudaMaterial 
         CudaVec3 channelMask = makeVec(1.0f, 1.0f, 1.0f);
         float ior = mat.ior;
         if (scene.useDispersion && mat.dispersion > 0.0f) {
-            float r = rand01(rng);
-            if (r < 1.0f / 3.0f) {
+            bool selectedNow = false;
+            if (spectralChannel < 0 || spectralChannel > 2) {
+                spectralChannel = pickSpectralChannel(rng);
+                selectedNow = true;
+            }
+            float channelScale = selectedNow ? 3.0f : 1.0f;
+            if (spectralChannel == 0) {
                 ior = mat.ior + mat.dispersion;
-                channelMask = makeVec(3.0f, 0.0f, 0.0f);
-            } else if (r < 2.0f / 3.0f) {
-                channelMask = makeVec(0.0f, 3.0f, 0.0f);
+                channelMask = makeVec(channelScale, 0.0f, 0.0f);
+            } else if (spectralChannel == 1) {
+                ior = mat.ior;
+                channelMask = makeVec(0.0f, channelScale, 0.0f);
             } else {
                 ior = fmaxf(1.01f, mat.ior - mat.dispersion);
-                channelMask = makeVec(0.0f, 0.0f, 3.0f);
+                channelMask = makeVec(0.0f, 0.0f, channelScale);
             }
         }
         CudaVec3 reflected = normalize(reflect(-normalize(wo), rawNormal));
@@ -1058,6 +1088,7 @@ __device__ int generateCameraSubpath(const CudaSceneData scene, CudaVec3 origin,
                                      unsigned int &rng, BDPTVertex *vertices, int maxVertices,
                                      CudaVec3 *escapedRadiance) {
     CudaVec3 beta = makeVec(1.0f, 1.0f, 1.0f);
+    int spectralChannel = -1;
     if (escapedRadiance != nullptr) {
         *escapedRadiance = makeVec(0.0f, 0.0f, 0.0f);
     }
@@ -1098,7 +1129,7 @@ __device__ int generateCameraSubpath(const CudaSceneData scene, CudaVec3 origin,
             break;
         }
 
-        BSDFSample sample = sampleBSDF(scene, mat, wo, normal, surfaceColor, rng);
+        BSDFSample sample = sampleBSDF(scene, mat, wo, normal, surfaceColor, rng, spectralChannel);
         if (!sample.valid || length2(sample.weight) <= 1e-8f) {
             break;
         }
@@ -1122,6 +1153,7 @@ __device__ int generateLightSubpath(const CudaSceneData scene, unsigned int &rng
     if (scene.lightCount <= 0 || maxVertices <= 0) {
         return 0;
     }
+    int spectralChannel = -1;
     int li = min(scene.lightCount - 1, int(rand01(rng) * scene.lightCount));
     CudaRectLight light = scene.lights[li];
     if (light.sampleArea <= 0.0f) {
@@ -1175,7 +1207,7 @@ __device__ int generateLightSubpath(const CudaSceneData scene, unsigned int &rng
             break;
         }
 
-        BSDFSample sample = sampleBSDF(scene, mat, wo, normal, surfaceColor, rng);
+        BSDFSample sample = sampleBSDF(scene, mat, wo, normal, surfaceColor, rng, spectralChannel);
         if (!sample.valid || length2(sample.weight) <= 1e-8f) {
             break;
         }
@@ -1242,6 +1274,7 @@ __device__ CudaVec3 tracePath(const CudaSceneData scene, CudaVec3 origin, CudaVe
     CudaVec3 radiance = makeVec(0.0f, 0.0f, 0.0f);
     CudaVec3 throughput = makeVec(1.0f, 1.0f, 1.0f);
     int lastDelta = 1;
+    int spectralChannel = -1;
     for (int depth = 0; depth < scene.maxDepth; ++depth) {
         HitData hit;
         hit.t = 1e30f;
@@ -1269,7 +1302,7 @@ __device__ CudaVec3 tracePath(const CudaSceneData scene, CudaVec3 origin, CudaVe
         if ((scene.mode == 3 || forceNEE) && mat.type != 1 && mat.type != 2) {
             radiance = radiance + throughput * estimateDirectLight(scene, hitPoint, n, wo, mat, surfaceColor, rng);
         }
-        BSDFSample sample = sampleBSDF(scene, mat, wo, normal, surfaceColor, rng);
+        BSDFSample sample = sampleBSDF(scene, mat, wo, normal, surfaceColor, rng, spectralChannel);
         if (!sample.valid || length2(sample.weight) <= 1e-8f) {
             break;
         }
@@ -1323,6 +1356,7 @@ __device__ CudaVec3 tracePath(const CudaSceneData scene, CudaVec3 origin, CudaVe
 __device__ CudaVec3 traceWhitted(const CudaSceneData scene, CudaVec3 origin, CudaVec3 dir,
                                  unsigned int &rng) {
     CudaVec3 throughput = makeVec(1.0f, 1.0f, 1.0f);
+    int spectralChannel = -1;
     for (int depth = 0; depth < scene.maxDepth; ++depth) {
         HitData hit;
         hit.t = 1e30f;
@@ -1341,7 +1375,7 @@ __device__ CudaVec3 traceWhitted(const CudaSceneData scene, CudaVec3 origin, Cud
             return throughput * materialEmissionAt(scene, mat, hit);
         }
         if (mat.type == 1 || mat.type == 2) {
-            BSDFSample sample = sampleBSDF(scene, mat, wo, normal, surfaceColor, rng);
+            BSDFSample sample = sampleBSDF(scene, mat, wo, normal, surfaceColor, rng, spectralChannel);
             if (!sample.valid) {
                 return makeVec(0.0f, 0.0f, 0.0f);
             }
@@ -1443,14 +1477,9 @@ __global__ void renderKernel(CudaSceneData scene, int width, int height, int spp
         } else {
             c = tracePath(scene, origin, dir, rng, 0);
         }
-        accum = accum + c;
+        accum = accum + clampFireflyContribution(c, fireflyClamp);
     }
     CudaVec3 color = accum / float(spp);
-    if (fireflyClamp > 0.0f) {
-        color.x = fminf(color.x, fireflyClamp);
-        color.y = fminf(color.y, fireflyClamp);
-        color.z = fminf(color.z, fireflyClamp);
-    }
     color.x = fmaxf(0.0f, color.x);
     color.y = fmaxf(0.0f, color.y);
     color.z = fmaxf(0.0f, color.z);

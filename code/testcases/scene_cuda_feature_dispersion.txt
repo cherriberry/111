@@ -1,51 +1,41 @@
 PerspectiveCamera {
-    center 0 0.18 4.2
-    direction 0 -0.02 -1
+    center 0 0.30 5.15
+    direction 0 -0.055 -1
     up 0 1 0
-    angle 30
+    angle 32
     width 1280
     height 960
 }
 
 Lights { numLights 0 }
 
-Background { color 0.003 0.003 0.004 }
+Background { color 0.006 0.006 0.008 }
 
 Materials {
-    numMaterials 6
-    Material { type diffuse diffuseColor 0.030 0.032 0.038 }
-    Material { type diffuse diffuseColor 0.12 0.12 0.14 }
-    Material { type glass diffuseColor 1 1 1 specularColor 1.00 1.00 1.00 ior 1.62 dispersion 0.090 }
-    Material { type glass diffuseColor 1 1 1 specularColor 0.98 1.00 1.00 ior 1.50 dispersion 0.060 }
-    Material { type emissive diffuseColor 0 0 0 emission 14.0 14.0 14.0 }
-    Material { type emissive diffuseColor 0 0 0 emission 2.5 2.8 3.4 }
+    numMaterials 2
+    Material { type diffuse diffuseColor 0.026 0.028 0.032 }
+    Material { type glass diffuseColor 1 1 1 specularColor 1.00 1.00 1.00 ior 1.58 dispersion 0.120 }
 }
 
 Group {
-    numObjects 8
+    numObjects 17
     MaterialIndex 0
-    Plane { normal 0 1 0 offset -0.92 }
-    Plane { normal 0 0 1 offset -2.45 }
+    Plane { normal 0 1 0 offset -0.90 }
+    Plane { normal 0 0 1 offset -3.35 }
+    Plane { normal 1 0 0 offset -3.0 }
+    Plane { normal -1 0 0 offset -3.0 }
     MaterialIndex 1
-    Plane { normal 1 0 0 offset -2.6 }
-    Plane { normal -1 0 0 offset -2.6 }
-    MaterialIndex 4
-    Transform {
-        Translate 0.00 0.22 -2.33
-        Scale 2.75 0.16 1.00
-        TriangleMesh { obj_file ../mesh/uv_quad.obj }
-    }
-    MaterialIndex 2
-    Transform {
-        Translate 0.00 -0.20 -0.50
-        XRotate -4
-        YRotate -18
-        ZRotate 90
-        Scale 0.98 0.98 0.98
-        TriangleMesh { obj_file ../mesh/tri_prism.obj }
-    }
-    MaterialIndex 3
-    Sphere { center 1.05 -0.45 -0.74 radius 0.28 }
-    MaterialIndex 5
-    RectangleLight { center -1.65 1.50 0.10 u 0.80 0 0 v 0 0 0.60 emission 2.5 2.8 3.4 visible 0 }
+    Sphere { center 0.00 -0.05 -0.72 radius 0.92 }
+    RectangleLight { center -1.80 0.12 -3.30 u 0.16 0 0 v 0 2.10 0 emission 8.0 8.0 8.0 visible 1 }
+    RectangleLight { center -1.35 0.12 -3.30 u 0.16 0 0 v 0 2.10 0 emission 8.0 8.0 8.0 visible 1 }
+    RectangleLight { center -0.90 0.12 -3.30 u 0.16 0 0 v 0 2.10 0 emission 8.0 8.0 8.0 visible 1 }
+    RectangleLight { center -0.45 0.12 -3.30 u 0.16 0 0 v 0 2.10 0 emission 8.0 8.0 8.0 visible 1 }
+    RectangleLight { center 0.00 0.12 -3.30 u 0.16 0 0 v 0 2.10 0 emission 8.0 8.0 8.0 visible 1 }
+    RectangleLight { center 0.45 0.12 -3.30 u 0.16 0 0 v 0 2.10 0 emission 8.0 8.0 8.0 visible 1 }
+    RectangleLight { center 0.90 0.12 -3.30 u 0.16 0 0 v 0 2.10 0 emission 8.0 8.0 8.0 visible 1 }
+    RectangleLight { center 1.35 0.12 -3.30 u 0.16 0 0 v 0 2.10 0 emission 8.0 8.0 8.0 visible 1 }
+    RectangleLight { center 1.80 0.12 -3.30 u 0.16 0 0 v 0 2.10 0 emission 8.0 8.0 8.0 visible 1 }
+    RectangleLight { center 0.00 1.85 0.10 u 2.55 0 0 v 0 0 0.82 emission 4.2 4.1 3.8 visible 0 }
+    RectangleLight { center -2.55 0.18 -0.70 u 0 1.35 0 v 0 0 0.62 emission 1.8 2.0 2.8 visible 0 }
+    RectangleLight { center 2.55 0.18 -0.70 u 0 1.35 0 v 0 0 0.62 emission 2.8 2.0 1.8 visible 0 }
 }

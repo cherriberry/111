@@ -32,6 +32,15 @@ Vector3f clamp01(const Vector3f &v) {
                     std::max(0.0f, std::min(1.0f, v.y())),
                     std::max(0.0f, std::min(1.0f, v.z())));
 }
+
+Vector3f clampFireflyContribution(const Vector3f &v, float clampValue) {
+    if (clampValue <= 0.0f) {
+        return v;
+    }
+    return Vector3f(std::min(v.x(), clampValue),
+                    std::min(v.y(), clampValue),
+                    std::min(v.z(), clampValue));
+}
 }
 
 const char *renderModeName(RenderMode mode) {
@@ -88,23 +97,20 @@ void Renderer::render(Image &image) {
                 Ray ray = camera->generateRay(Vector2f(x + dx, y + dy), rng,
                                               options.apertureRadius, options.focusDistance);
 
+                Vector3f sampleColor;
                 if (options.mode == RenderMode::RAYCAST) {
-                    color += traceRaycast(ray);
+                    sampleColor = traceRaycast(ray);
                 } else if (options.mode == RenderMode::WHITTED) {
-                    color += traceWhitted(ray, 0);
+                    sampleColor = traceWhitted(ray, 0);
                 } else if (options.mode == RenderMode::BDPT) {
-                    color += traceBDPT(ray, rng);
+                    sampleColor = traceBDPT(ray, rng);
                 } else {
-                    color += tracePath(ray, 0, rng, true);
+                    sampleColor = tracePath(ray, 0, rng, true);
                 }
+                color += clampFireflyContribution(sampleColor, options.fireflyClamp);
             }
 
             Vector3f pixelColor = color / float(samples);
-            if (options.fireflyClamp > 0.0f) {
-                pixelColor[0] = std::min(pixelColor[0], options.fireflyClamp);
-                pixelColor[1] = std::min(pixelColor[1], options.fireflyClamp);
-                pixelColor[2] = std::min(pixelColor[2], options.fireflyClamp);
-            }
             image.SetPixel(x, y, toneMap(pixelColor));
         }
     }

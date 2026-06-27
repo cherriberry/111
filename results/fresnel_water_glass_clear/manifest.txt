@@ -1,0 +1,5 @@
+Clear water/glass Fresnel comparison
+
+Same stripe pattern is placed behind both spheres.
+Left sphere: water, ior=1.333. Right sphere: glass, ior=1.52.
+mean_rgb=[33.66, 34.96, 36.09]

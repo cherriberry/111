@@ -1,0 +1,7 @@
+Dispersion stripe comparison
+
+Scene: black background, white vertical stripes, one front glass sphere.
+Only --dispersion changes between the two renders.
+
+dispersion_off.png: dispersion off, mean_rgb=[40.86, 41.45, 42.7]
+dispersion_on.png: dispersion on, mean_rgb=[39.45, 41.19, 44.6]
