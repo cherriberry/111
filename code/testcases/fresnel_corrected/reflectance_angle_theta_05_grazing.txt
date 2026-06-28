@@ -1,0 +1,37 @@
+PerspectiveCamera {
+    center 5.90 0.30 1.35
+    direction -0.96 -0.015 -0.28
+    up 0 1 0
+    angle 31
+    width 1280
+    height 960
+}
+
+Lights { numLights 0 }
+
+Background { color 0.006 0.008 0.012 }
+
+Materials {
+    numMaterials 4
+    Material { type diffuse diffuseColor 0.032 0.034 0.040 }
+    Material { type diffuse diffuseColor 0.76 0.76 0.72 }
+    Material { type glass diffuseColor 1 1 1 specularColor 0.99 0.995 1.0 ior 1.52 dispersion 0.0 }
+    Material { type diffuse diffuseColor 0.12 0.13 0.15 }
+}
+
+Group {
+    numObjects 10
+    MaterialIndex 0
+    Plane { normal 0 1 0 offset -0.88 }
+    Plane { normal 0 0 1 offset -3.80 }
+    MaterialIndex 3
+    Plane { normal 1 0 0 offset -3.0 }
+    Plane { normal -1 0 0 offset -3.0 }
+    MaterialIndex 2
+    Sphere { center 0.00 -0.02 -0.72 radius 1.05 }
+    RectangleLight { center -1.55 0.35 -3.56 u 0.95 0 0 v 0 1.95 0 emission 2.0 0.25 0.18 visible 1 }
+    RectangleLight { center 1.55 0.35 -3.56 u 0.95 0 0 v 0 1.95 0 emission 0.22 0.45 2.2 visible 1 }
+    RectangleLight { center 0.00 1.92 0.30 u 2.30 0 0 v 0 0 0.82 emission 5.5 5.3 4.8 visible 1 }
+    RectangleLight { center -2.62 0.18 -0.72 u 0 1.50 0 v 0 0 0.72 emission 2.2 2.6 3.8 visible 1 }
+    RectangleLight { center 2.62 0.18 -0.72 u 0 1.50 0 v 0 0 0.72 emission 3.7 2.7 2.0 visible 1 }
+}

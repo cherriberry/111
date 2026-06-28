@@ -58,30 +58,20 @@ public:
         float bound = 1.25f * radius * std::max(1.0f, stretch);
         float maxT = std::min(h.getT(), o.length() + bound);
         float prevT = tmin;
-        float prevF = field(o + d * prevT);
+        float prevF = 0.0f;
+        bool prevValid = fieldValue(o + d * prevT, prevF);
         const int steps = 96;
         for (int i = 1; i <= steps; ++i) {
             float t1 = i * maxT / float(steps);
-            float f1 = field(o + d * t1);
-            if (prevF * f1 > 0.0f) {
+            float f1 = 0.0f;
+            bool f1Valid = fieldValue(o + d * t1, f1);
+            if (!prevValid || !f1Valid || prevF * f1 > 0.0f) {
                 prevT = t1;
                 prevF = f1;
+                prevValid = f1Valid;
                 continue;
             }
-            float a = prevT;
-            float b = t1;
-            float fa = prevF;
-            for (int it = 0; it < 18; ++it) {
-                float m = 0.5f * (a + b);
-                float fm = field(o + d * m);
-                if (fa * fm <= 0.0f) {
-                    b = m;
-                } else {
-                    a = m;
-                    fa = fm;
-                }
-            }
-            float t = 0.5f * (a + b);
+            float t = refineFieldRoot(o, d, prevT, t1, prevF, f1);
             if (t > tmin && t < bestT) {
                 Vector3f p = o + d * t;
                 bestT = t;
@@ -90,6 +80,7 @@ public:
             }
             prevT = t1;
             prevF = f1;
+            prevValid = f1Valid;
         }
 
         if (hit) {
@@ -142,6 +133,92 @@ private:
                (p3 - p2) * (3.0f * t * t);
     }
 
+    static int solveUnitCubic(float a, float b, float c, float d, float roots[3]) {
+        const float eps = 1e-7f;
+        int count = 0;
+        if (std::fabs(a) < eps) {
+            if (std::fabs(b) < eps) {
+                if (std::fabs(c) < eps) {
+                    return std::fabs(d) < eps ? 1 : 0;
+                }
+                roots[count++] = -d / c;
+                return count;
+            }
+            float disc = c * c - 4.0f * b * d;
+            if (disc < -eps) {
+                return 0;
+            }
+            disc = std::max(0.0f, disc);
+            float s = std::sqrt(disc);
+            roots[count++] = (-c - s) / (2.0f * b);
+            if (s > eps) {
+                roots[count++] = (-c + s) / (2.0f * b);
+            }
+            return count;
+        }
+
+        float invA = 1.0f / a;
+        float ba = b * invA;
+        float ca = c * invA;
+        float da = d * invA;
+        float p = ca - ba * ba / 3.0f;
+        float q = 2.0f * ba * ba * ba / 27.0f - ba * ca / 3.0f + da;
+        float halfQ = 0.5f * q;
+        float disc = halfQ * halfQ + p * p * p / 27.0f;
+        float offset = ba / 3.0f;
+
+        if (disc > eps) {
+            float s = std::sqrt(disc);
+            roots[count++] = std::cbrt(-halfQ + s) + std::cbrt(-halfQ - s) - offset;
+        } else if (disc >= -eps) {
+            float u = std::cbrt(-halfQ);
+            roots[count++] = 2.0f * u - offset;
+            roots[count++] = -u - offset;
+        } else {
+            float r = 2.0f * std::sqrt(std::max(0.0f, -p / 3.0f));
+            float arg = (3.0f * q / (2.0f * p)) * std::sqrt(std::max(0.0f, -3.0f / p));
+            arg = std::max(-1.0f, std::min(1.0f, arg));
+            float theta = std::acos(arg) / 3.0f;
+            roots[count++] = r * std::cos(theta) - offset;
+            roots[count++] = r * std::cos(theta - 2.0f * float(M_PI) / 3.0f) - offset;
+            roots[count++] = r * std::cos(theta - 4.0f * float(M_PI) / 3.0f) - offset;
+        }
+        return count;
+    }
+
+    static bool solveBezierY(const Vector2f &p0, const Vector2f &p1,
+                             const Vector2f &p2, const Vector2f &p3,
+                             float yy, float &tOut) {
+        float a = -p0.x() + 3.0f * p1.x() - 3.0f * p2.x() + p3.x();
+        float b = 3.0f * p0.x() - 6.0f * p1.x() + 3.0f * p2.x();
+        float c = -3.0f * p0.x() + 3.0f * p1.x();
+        float d = p0.x() - yy;
+        float roots[3] = {0.0f, 0.0f, 0.0f};
+        int count = solveUnitCubic(a, b, c, d, roots);
+
+        bool found = false;
+        float bestT = 0.0f;
+        float bestError = 1e30f;
+        for (int i = 0; i < count; ++i) {
+            float t = roots[i];
+            if (t < -1e-5f || t > 1.0f + 1e-5f) {
+                continue;
+            }
+            t = std::max(0.0f, std::min(1.0f, t));
+            float err = std::fabs(bezierPoint(p0, p1, p2, p3, t).x() - yy);
+            if (err < bestError) {
+                bestError = err;
+                bestT = t;
+                found = true;
+            }
+        }
+        if (!found || bestError > 1e-3f) {
+            return false;
+        }
+        tOut = bestT;
+        return true;
+    }
+
     float bezierRadius(float yy, float *drdy) const {
         for (size_t i = 0; i + 3 < profile.size(); i += 3) {
             const Vector2f &p0 = profile[i];
@@ -153,19 +230,10 @@ private:
             if (yy < minY || yy > maxY) {
                 continue;
             }
-            float lo = 0.0f;
-            float hi = 1.0f;
-            bool increasing = p3.x() >= p0.x();
-            for (int it = 0; it < 24; ++it) {
-                float mid = 0.5f * (lo + hi);
-                float y = bezierPoint(p0, p1, p2, p3, mid).x();
-                if ((y < yy) == increasing) {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
+            float t = 0.0f;
+            if (!solveBezierY(p0, p1, p2, p3, yy, t)) {
+                continue;
             }
-            float t = 0.5f * (lo + hi);
             Vector2f point = bezierPoint(p0, p1, p2, p3, t);
             Vector2f deriv = bezierDerivative(p0, p1, p2, p3, t);
             if (drdy != nullptr) {
@@ -231,13 +299,20 @@ private:
         return true;
     }
 
-    float surfaceField(const Vector3f &p, float offset) const {
+    bool surfaceFieldValue(const Vector3f &p, float offset, float &value) const {
         float targetR = 0.0f;
         if (!surfaceRadius(p.y(), offset, &targetR)) {
-            return 1.0f;
+            value = 0.0f;
+            return false;
         }
         float r = std::sqrt(p.x() * p.x() + p.z() * p.z());
-        return r - targetR;
+        value = r - targetR;
+        return true;
+    }
+
+    float surfaceField(const Vector3f &p, float offset) const {
+        float value = 0.0f;
+        return surfaceFieldValue(p, offset, value) ? value : 1.0f;
     }
 
     Vector3f surfaceGradient(const Vector3f &p, float offset, float normalSign) const {
@@ -249,30 +324,129 @@ private:
         return g * normalSign;
     }
 
+    bool fieldValueAndDerivative(const Vector3f &p, const Vector3f &d,
+                                 float &value, float &dfdt) const {
+        float drdy = 0.0f;
+        float targetR = localRadius(p.y(), &drdy);
+        if (targetR < 0.0f) {
+            value = 0.0f;
+            dfdt = 0.0f;
+            return false;
+        }
+        float r = std::sqrt(p.x() * p.x() + p.z() * p.z());
+        value = r - targetR;
+        float radialDerivative = r > 1e-6f ? (p.x() * d.x() + p.z() * d.z()) / r : 0.0f;
+        dfdt = radialDerivative - drdy * d.y();
+        return true;
+    }
+
+    bool surfaceFieldValueAndDerivative(const Vector3f &p, const Vector3f &d, float offset,
+                                        float &value, float &dfdt) const {
+        float drdy = 0.0f;
+        float targetR = 0.0f;
+        if (!surfaceRadius(p.y(), offset, &targetR, &drdy)) {
+            value = 0.0f;
+            dfdt = 0.0f;
+            return false;
+        }
+        float r = std::sqrt(p.x() * p.x() + p.z() * p.z());
+        value = r - targetR;
+        float radialDerivative = r > 1e-6f ? (p.x() * d.x() + p.z() * d.z()) / r : 0.0f;
+        dfdt = radialDerivative - drdy * d.y();
+        return true;
+    }
+
+    static float secantCandidate(float a, float b, float fa, float fb) {
+        float denom = fb - fa;
+        if (std::fabs(denom) < 1e-8f) {
+            return a + 0.61803398875f * (b - a);
+        }
+        return a - fa * (b - a) / denom;
+    }
+
+    static float clampToOpenInterval(float t, float a, float b) {
+        float lo = std::min(a, b);
+        float hi = std::max(a, b);
+        float eps = std::max(1e-6f, (hi - lo) * 1e-4f);
+        if (t <= lo + eps || t >= hi - eps) {
+            return lo + 0.61803398875f * (hi - lo);
+        }
+        return t;
+    }
+
+    float refineFieldRoot(const Vector3f &o, const Vector3f &d,
+                          float a, float b, float fa, float fb) const {
+        float t = clampToOpenInterval(secantCandidate(a, b, fa, fb), a, b);
+        for (int it = 0; it < 8; ++it) {
+            float f = 0.0f;
+            float dfdt = 0.0f;
+            bool valid = fieldValueAndDerivative(o + d * t, d, f, dfdt);
+            if (!valid) {
+                t = clampToOpenInterval(secantCandidate(a, b, fa, fb), a, b);
+                continue;
+            }
+            if (fa * f <= 0.0f) {
+                b = t;
+                fb = f;
+            } else {
+                a = t;
+                fa = f;
+            }
+            if (std::fabs(f) < 1e-5f) {
+                break;
+            }
+            float next = std::fabs(dfdt) > 1e-7f ? t - f / dfdt : secantCandidate(a, b, fa, fb);
+            if (next <= std::min(a, b) || next >= std::max(a, b)) {
+                next = secantCandidate(a, b, fa, fb);
+            }
+            t = clampToOpenInterval(next, a, b);
+        }
+        return t;
+    }
+
+    float refineSurfaceRoot(const Vector3f &o, const Vector3f &d, float offset,
+                            float a, float b, float fa, float fb) const {
+        float t = clampToOpenInterval(secantCandidate(a, b, fa, fb), a, b);
+        for (int it = 0; it < 8; ++it) {
+            float f = 0.0f;
+            float dfdt = 0.0f;
+            bool valid = surfaceFieldValueAndDerivative(o + d * t, d, offset, f, dfdt);
+            if (!valid) {
+                t = clampToOpenInterval(secantCandidate(a, b, fa, fb), a, b);
+                continue;
+            }
+            if (fa * f <= 0.0f) {
+                b = t;
+                fb = f;
+            } else {
+                a = t;
+                fa = f;
+            }
+            if (std::fabs(f) < 1e-5f) {
+                break;
+            }
+            float next = std::fabs(dfdt) > 1e-7f ? t - f / dfdt : secantCandidate(a, b, fa, fb);
+            if (next <= std::min(a, b) || next >= std::max(a, b)) {
+                next = secantCandidate(a, b, fa, fb);
+            }
+            t = clampToOpenInterval(next, a, b);
+        }
+        return t;
+    }
+
     bool intersectProfileSurface(const Vector3f &o, const Vector3f &d, float offset, float normalSign,
                                  float tmin, float maxT, float &bestT, Vector3f &bestNormal) const {
         bool hit = false;
         float prevT = tmin;
-        float prevF = surfaceField(o + d * prevT, offset);
+        float prevF = 0.0f;
+        bool prevValid = surfaceFieldValue(o + d * prevT, offset, prevF);
         const int steps = 240;
         for (int i = 1; i <= steps; ++i) {
             float t1 = i * maxT / float(steps);
-            float f1 = surfaceField(o + d * t1, offset);
-            if (prevF * f1 <= 0.0f) {
-                float a = prevT;
-                float b = t1;
-                float fa = prevF;
-                for (int it = 0; it < 24; ++it) {
-                    float m = 0.5f * (a + b);
-                    float fm = surfaceField(o + d * m, offset);
-                    if (fa * fm <= 0.0f) {
-                        b = m;
-                    } else {
-                        a = m;
-                        fa = fm;
-                    }
-                }
-                float t = 0.5f * (a + b);
+            float f1 = 0.0f;
+            bool f1Valid = surfaceFieldValue(o + d * t1, offset, f1);
+            if (prevValid && f1Valid && prevF * f1 <= 0.0f) {
+                float t = refineSurfaceRoot(o, d, offset, prevT, t1, prevF, f1);
                 Vector3f p = o + d * t;
                 float yMin;
                 float yMax;
@@ -285,6 +459,7 @@ private:
             }
             prevT = t1;
             prevF = f1;
+            prevValid = f1Valid;
         }
         return hit;
     }
@@ -355,12 +530,19 @@ private:
         if (thickness > 0.0f) {
             return shellField(p);
         }
+        float value = 0.0f;
+        return fieldValue(p, value) ? value : 1.0f;
+    }
+
+    bool fieldValue(const Vector3f &p, float &value) const {
         float targetR = localRadius(p.y());
         if (targetR < 0.0f) {
-            return 1.0f;
+            value = 0.0f;
+            return false;
         }
         float r = std::sqrt(p.x() * p.x() + p.z() * p.z());
-        return r - targetR;
+        value = r - targetR;
+        return true;
     }
 
     float shellField(const Vector3f &p) const {

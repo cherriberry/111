@@ -354,6 +354,95 @@ __device__ CudaVec2 bezierDerivative2(const CudaVec2 &p0, const CudaVec2 &p1,
            (p3 - p2) * (3.0f * t * t);
 }
 
+__device__ int solveUnitCubic(float a, float b, float c, float d, float roots[3]) {
+    const float eps = 1e-7f;
+    int count = 0;
+    if (fabsf(a) < eps) {
+        if (fabsf(b) < eps) {
+            if (fabsf(c) < eps) {
+                if (fabsf(d) < eps) {
+                    roots[count++] = 0.0f;
+                }
+                return count;
+            }
+            roots[count++] = -d / c;
+            return count;
+        }
+        float disc = c * c - 4.0f * b * d;
+        if (disc < -eps) {
+            return 0;
+        }
+        disc = fmaxf(0.0f, disc);
+        float s = sqrtf(disc);
+        roots[count++] = (-c - s) / (2.0f * b);
+        if (s > eps) {
+            roots[count++] = (-c + s) / (2.0f * b);
+        }
+        return count;
+    }
+
+    float invA = 1.0f / a;
+    float ba = b * invA;
+    float ca = c * invA;
+    float da = d * invA;
+    float p = ca - ba * ba / 3.0f;
+    float q = 2.0f * ba * ba * ba / 27.0f - ba * ca / 3.0f + da;
+    float halfQ = 0.5f * q;
+    float disc = halfQ * halfQ + p * p * p / 27.0f;
+    float offset = ba / 3.0f;
+
+    if (disc > eps) {
+        float s = sqrtf(disc);
+        roots[count++] = cbrtf(-halfQ + s) + cbrtf(-halfQ - s) - offset;
+    } else if (disc >= -eps) {
+        float u = cbrtf(-halfQ);
+        roots[count++] = 2.0f * u - offset;
+        roots[count++] = -u - offset;
+    } else {
+        float r = 2.0f * sqrtf(fmaxf(0.0f, -p / 3.0f));
+        float arg = (3.0f * q / (2.0f * p)) * sqrtf(fmaxf(0.0f, -3.0f / p));
+        arg = fmaxf(-1.0f, fminf(1.0f, arg));
+        float theta = acosf(arg) / 3.0f;
+        roots[count++] = r * cosf(theta) - offset;
+        roots[count++] = r * cosf(theta - 2.0f * kPi / 3.0f) - offset;
+        roots[count++] = r * cosf(theta - 4.0f * kPi / 3.0f) - offset;
+    }
+    return count;
+}
+
+__device__ bool solveBezierY(const CudaVec2 &p0, const CudaVec2 &p1,
+                             const CudaVec2 &p2, const CudaVec2 &p3,
+                             float yy, float *tOut) {
+    float a = -p0.x + 3.0f * p1.x - 3.0f * p2.x + p3.x;
+    float b = 3.0f * p0.x - 6.0f * p1.x + 3.0f * p2.x;
+    float c = -3.0f * p0.x + 3.0f * p1.x;
+    float d = p0.x - yy;
+    float roots[3] = {0.0f, 0.0f, 0.0f};
+    int count = solveUnitCubic(a, b, c, d, roots);
+
+    bool found = false;
+    float bestT = 0.0f;
+    float bestError = 1e30f;
+    for (int i = 0; i < count; ++i) {
+        float t = roots[i];
+        if (t < -1e-5f || t > 1.0f + 1e-5f) {
+            continue;
+        }
+        t = fmaxf(0.0f, fminf(1.0f, t));
+        float err = fabsf(bezierPoint2(p0, p1, p2, p3, t).x - yy);
+        if (err < bestError) {
+            bestError = err;
+            bestT = t;
+            found = true;
+        }
+    }
+    if (!found || bestError > 1e-3f) {
+        return false;
+    }
+    *tOut = bestT;
+    return true;
+}
+
 __device__ float dropletBezierRadius(const CudaSceneData scene, const CudaDroplet &drop,
                                      float yy, float *drdy) {
     if (drop.profileOffset < 0 || drop.profileCount < 4 ||
@@ -374,19 +463,10 @@ __device__ float dropletBezierRadius(const CudaSceneData scene, const CudaDrople
         if (yy < minY || yy > maxY) {
             continue;
         }
-        float lo = 0.0f;
-        float hi = 1.0f;
-        int increasing = p3.x >= p0.x ? 1 : 0;
-        for (int it = 0; it < 24; ++it) {
-            float mid = 0.5f * (lo + hi);
-            float by = bezierPoint2(p0, p1, p2, p3, mid).x;
-            if (((by < yy) ? 1 : 0) == increasing) {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
+        float t = 0.0f;
+        if (!solveBezierY(p0, p1, p2, p3, yy, &t)) {
+            continue;
         }
-        float t = 0.5f * (lo + hi);
         CudaVec2 point = bezierPoint2(p0, p1, p2, p3, t);
         CudaVec2 deriv = bezierDerivative2(p0, p1, p2, p3, t);
         if (drdy != nullptr) {
@@ -430,13 +510,25 @@ __device__ float dropletLocalRadius(const CudaSceneData scene, const CudaDroplet
     return -1.0f;
 }
 
-__device__ float dropletField(const CudaSceneData scene, const CudaDroplet &drop, const CudaVec3 &p) {
+__device__ bool dropletFieldValue(const CudaSceneData scene, const CudaDroplet &drop,
+                                  const CudaVec3 &p, float *value) {
     float target = dropletLocalRadius(scene, drop, p.y, nullptr);
     if (target < 0.0f) {
-        return 1.0f;
+        if (value != nullptr) {
+            *value = 0.0f;
+        }
+        return false;
     }
     float r = sqrtf(p.x * p.x + p.z * p.z);
-    return r - target;
+    if (value != nullptr) {
+        *value = r - target;
+    }
+    return true;
+}
+
+__device__ float dropletField(const CudaSceneData scene, const CudaDroplet &drop, const CudaVec3 &p) {
+    float value = 0.0f;
+    return dropletFieldValue(scene, drop, p, &value) ? value : 1.0f;
 }
 
 __device__ CudaVec3 dropletGradient(const CudaSceneData scene, const CudaDroplet &drop, const CudaVec3 &p) {
@@ -493,14 +585,26 @@ __device__ bool dropletSurfaceRadius(const CudaSceneData scene, const CudaDrople
     return true;
 }
 
-__device__ float dropletSurfaceField(const CudaSceneData scene, const CudaDroplet &drop,
-                                     const CudaVec3 &p, float offset) {
+__device__ bool dropletSurfaceFieldValue(const CudaSceneData scene, const CudaDroplet &drop,
+                                         const CudaVec3 &p, float offset, float *value) {
     float targetR = 0.0f;
     if (!dropletSurfaceRadius(scene, drop, p.y, offset, &targetR, nullptr)) {
-        return 1.0f;
+        if (value != nullptr) {
+            *value = 0.0f;
+        }
+        return false;
     }
     float r = sqrtf(p.x * p.x + p.z * p.z);
-    return r - targetR;
+    if (value != nullptr) {
+        *value = r - targetR;
+    }
+    return true;
+}
+
+__device__ float dropletSurfaceField(const CudaSceneData scene, const CudaDroplet &drop,
+                                     const CudaVec3 &p, float offset) {
+    float value = 0.0f;
+    return dropletSurfaceFieldValue(scene, drop, p, offset, &value) ? value : 1.0f;
 }
 
 __device__ CudaVec3 dropletSurfaceGradient(const CudaSceneData scene, const CudaDroplet &drop,
@@ -513,32 +617,135 @@ __device__ CudaVec3 dropletSurfaceGradient(const CudaSceneData scene, const Cuda
     return normalize(g * normalSign);
 }
 
+__device__ bool dropletFieldValueAndDerivative(const CudaSceneData scene, const CudaDroplet &drop,
+                                               const CudaVec3 &p, const CudaVec3 &d,
+                                               float *value, float *dfdt) {
+    float drdy = 0.0f;
+    float targetR = dropletLocalRadius(scene, drop, p.y, &drdy);
+    if (targetR < 0.0f) {
+        *value = 0.0f;
+        *dfdt = 0.0f;
+        return false;
+    }
+    float r = sqrtf(p.x * p.x + p.z * p.z);
+    *value = r - targetR;
+    float radialDerivative = r > 1e-6f ? (p.x * d.x + p.z * d.z) / r : 0.0f;
+    *dfdt = radialDerivative - drdy * d.y;
+    return true;
+}
+
+__device__ bool dropletSurfaceFieldValueAndDerivative(const CudaSceneData scene, const CudaDroplet &drop,
+                                                      const CudaVec3 &p, const CudaVec3 &d, float offset,
+                                                      float *value, float *dfdt) {
+    float drdy = 0.0f;
+    float targetR = 0.0f;
+    if (!dropletSurfaceRadius(scene, drop, p.y, offset, &targetR, &drdy)) {
+        *value = 0.0f;
+        *dfdt = 0.0f;
+        return false;
+    }
+    float r = sqrtf(p.x * p.x + p.z * p.z);
+    *value = r - targetR;
+    float radialDerivative = r > 1e-6f ? (p.x * d.x + p.z * d.z) / r : 0.0f;
+    *dfdt = radialDerivative - drdy * d.y;
+    return true;
+}
+
+__device__ float secantCandidate(float a, float b, float fa, float fb) {
+    float denom = fb - fa;
+    if (fabsf(denom) < 1e-8f) {
+        return a + 0.61803398875f * (b - a);
+    }
+    return a - fa * (b - a) / denom;
+}
+
+__device__ float clampToOpenInterval(float t, float a, float b) {
+    float lo = fminf(a, b);
+    float hi = fmaxf(a, b);
+    float eps = fmaxf(1e-6f, (hi - lo) * 1e-4f);
+    if (t <= lo + eps || t >= hi - eps) {
+        return lo + 0.61803398875f * (hi - lo);
+    }
+    return t;
+}
+
+__device__ float refineDropletFieldRoot(const CudaSceneData scene, const CudaDroplet &drop,
+                                        const CudaVec3 &o, const CudaVec3 &d,
+                                        float a, float b, float fa, float fb) {
+    float t = clampToOpenInterval(secantCandidate(a, b, fa, fb), a, b);
+    for (int it = 0; it < 8; ++it) {
+        float f = 0.0f;
+        float dfdt = 0.0f;
+        bool valid = dropletFieldValueAndDerivative(scene, drop, o + d * t, d, &f, &dfdt);
+        if (!valid) {
+            t = clampToOpenInterval(secantCandidate(a, b, fa, fb), a, b);
+            continue;
+        }
+        if (fa * f <= 0.0f) {
+            b = t;
+            fb = f;
+        } else {
+            a = t;
+            fa = f;
+        }
+        if (fabsf(f) < 1e-5f) {
+            break;
+        }
+        float next = fabsf(dfdt) > 1e-7f ? t - f / dfdt : secantCandidate(a, b, fa, fb);
+        if (next <= fminf(a, b) || next >= fmaxf(a, b)) {
+            next = secantCandidate(a, b, fa, fb);
+        }
+        t = clampToOpenInterval(next, a, b);
+    }
+    return t;
+}
+
+__device__ float refineDropletSurfaceRoot(const CudaSceneData scene, const CudaDroplet &drop,
+                                          const CudaVec3 &o, const CudaVec3 &d, float offset,
+                                          float a, float b, float fa, float fb) {
+    float t = clampToOpenInterval(secantCandidate(a, b, fa, fb), a, b);
+    for (int it = 0; it < 8; ++it) {
+        float f = 0.0f;
+        float dfdt = 0.0f;
+        bool valid = dropletSurfaceFieldValueAndDerivative(scene, drop, o + d * t, d, offset, &f, &dfdt);
+        if (!valid) {
+            t = clampToOpenInterval(secantCandidate(a, b, fa, fb), a, b);
+            continue;
+        }
+        if (fa * f <= 0.0f) {
+            b = t;
+            fb = f;
+        } else {
+            a = t;
+            fa = f;
+        }
+        if (fabsf(f) < 1e-5f) {
+            break;
+        }
+        float next = fabsf(dfdt) > 1e-7f ? t - f / dfdt : secantCandidate(a, b, fa, fb);
+        if (next <= fminf(a, b) || next >= fmaxf(a, b)) {
+            next = secantCandidate(a, b, fa, fb);
+        }
+        t = clampToOpenInterval(next, a, b);
+    }
+    return t;
+}
+
 __device__ bool intersectDropletProfileSurface(const CudaSceneData scene, const CudaDroplet &drop,
                                                const CudaVec3 &o, const CudaVec3 &d,
                                                float offset, float normalSign, float tMin, float maxT,
                                                float *bestT, CudaVec3 *bestNormal) {
     bool found = false;
     float prevT = tMin;
-    float prevF = dropletSurfaceField(scene, drop, o + d * prevT, offset);
+    float prevF = 0.0f;
+    bool prevValid = dropletSurfaceFieldValue(scene, drop, o + d * prevT, offset, &prevF);
     const int steps = 240;
     for (int i = 1; i <= steps; ++i) {
         float t1 = float(i) * maxT / float(steps);
-        float f1 = dropletSurfaceField(scene, drop, o + d * t1, offset);
-        if (prevF * f1 <= 0.0f) {
-            float a = prevT;
-            float b = t1;
-            float fa = prevF;
-            for (int it = 0; it < 24; ++it) {
-                float m = 0.5f * (a + b);
-                float fm = dropletSurfaceField(scene, drop, o + d * m, offset);
-                if (fa * fm <= 0.0f) {
-                    b = m;
-                } else {
-                    a = m;
-                    fa = fm;
-                }
-            }
-            float t = 0.5f * (a + b);
+        float f1 = 0.0f;
+        bool f1Valid = dropletSurfaceFieldValue(scene, drop, o + d * t1, offset, &f1);
+        if (prevValid && f1Valid && prevF * f1 <= 0.0f) {
+            float t = refineDropletSurfaceRoot(scene, drop, o, d, offset, prevT, t1, prevF, f1);
             CudaVec3 p = o + d * t;
             float yMin = 0.0f;
             float yMax = 0.0f;
@@ -551,6 +758,7 @@ __device__ bool intersectDropletProfileSurface(const CudaSceneData scene, const 
         }
         prevT = t1;
         prevF = f1;
+        prevValid = f1Valid;
     }
     return found;
 }
@@ -628,29 +836,18 @@ __device__ bool intersectDroplet(const CudaSceneData scene, const CudaDroplet &d
     CudaVec3 d = normalize(dir);
     float maxT = fminf(hit.t, length(o) + 1.25f * drop.radius * fmaxf(1.0f, drop.stretch));
     float prevT = tMin;
-    float prevF = dropletField(scene, drop, o + d * prevT);
+    float prevF = 0.0f;
+    bool prevValid = dropletFieldValue(scene, drop, o + d * prevT, &prevF);
     bool found = false;
     float bestT = hit.t;
     CudaVec3 bestNormal = makeVec(0.0f, 1.0f, 0.0f);
     const int steps = 240;
     for (int i = 1; i <= steps; ++i) {
         float t1 = float(i) * maxT / float(steps);
-        float f1 = dropletField(scene, drop, o + d * t1);
-        if (prevF * f1 <= 0.0f) {
-            float a = prevT;
-            float b = t1;
-            float fa = prevF;
-            for (int it = 0; it < 28; ++it) {
-                float m = 0.5f * (a + b);
-                float fm = dropletField(scene, drop, o + d * m);
-                if (fa * fm <= 0.0f) {
-                    b = m;
-                } else {
-                    a = m;
-                    fa = fm;
-                }
-            }
-            float t = 0.5f * (a + b);
+        float f1 = 0.0f;
+        bool f1Valid = dropletFieldValue(scene, drop, o + d * t1, &f1);
+        if (prevValid && f1Valid && prevF * f1 <= 0.0f) {
+            float t = refineDropletFieldRoot(scene, drop, o, d, prevT, t1, prevF, f1);
             if (t > tMin && t < bestT) {
                 CudaVec3 p = o + d * t;
                 bestT = t;
@@ -660,6 +857,7 @@ __device__ bool intersectDroplet(const CudaSceneData scene, const CudaDroplet &d
         }
         prevT = t1;
         prevF = f1;
+        prevValid = f1Valid;
     }
     if (!found) {
         return false;

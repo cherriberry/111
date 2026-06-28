@@ -1,0 +1,18 @@
+Fresnel experiment render manifest
+
+01_same_scene_fresnel_off.png: mean_rgb=[16.62, 17.3, 18.2]
+01_same_scene_fresnel_on.png: mean_rgb=[16.88, 17.64, 18.67]
+02_water_left_glass_right.png: mean_rgb=[47.64, 48.96, 48.92]
+03_grazing_angle_fresnel_off.png: mean_rgb=[40.01, 54.61, 47.86]
+03_grazing_angle_fresnel_on.png: mean_rgb=[41.2, 55.45, 48.62]
+
+Schlick reflectance for glass ior=1.52.
+Here theta_surface is the angle measured from the surface plane; theta_surface -> 0 deg means grazing incidence.
+theta_surface= 0 deg, theta_normal=90 deg, R=1.0000
+theta_surface= 2 deg, theta_normal=88 deg, R=0.8442
+theta_surface= 5 deg, theta_normal=85 deg, R=0.6494
+theta_surface=10 deg, theta_normal=80 deg, R=0.4115
+theta_surface=20 deg, theta_normal=70 deg, R=0.1607
+theta_surface=30 deg, theta_normal=60 deg, R=0.0725
+theta_surface=60 deg, theta_normal=30 deg, R=0.0426
+theta_surface=90 deg, theta_normal= 0 deg, R=0.0426

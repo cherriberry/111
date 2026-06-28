@@ -19,7 +19,7 @@ Materials {
     Material { type diffuse diffuseColor 1.05 0.90 0.72 texture ../../code/mesh/wood_table.png }
     Material { type diffuse diffuseColor 1.05 1.00 0.90 texture ../../code/mesh/scroll_painting.png }
     Material { type diffuse diffuseColor 1.00 1.00 1.00 texture ../../background.png }
-    Material { type glass diffuseColor 1 1 1 specularColor 0.97 0.99 1.00 ior 1.52 dispersion 0.003 }
+    Material { type glass diffuseColor 1 1 1 specularColor 0.97 0.99 1.00 ior 1.52 dispersion 0.0 }
     Material { type glass diffuseColor 0.86 1.00 0.92 specularColor 0.52 0.94 0.82 ior 1.38 dispersion 0.004 }
     Material { type glass diffuseColor 1.00 0.74 0.22 specularColor 1.00 0.72 0.18 ior 1.34 dispersion 0.002 }
     Material { type glossy diffuseColor 0.12 0.18 0.15 specularColor 0.82 0.95 0.88 roughness 0.12 }
@@ -33,7 +33,7 @@ Materials {
 }
 
 Group {
-    numObjects 25
+    numObjects 24
     MaterialIndex 0
     Plane { normal 0 1 0 offset -1 }
     Plane { normal 0 0 1 offset -3.15 }
@@ -105,14 +105,6 @@ Group {
             point 0.66 0.73
             point 1.00 0.70
         }
-    }
-    MaterialIndex 8
-    Transform {
-        Translate -1.18 -0.17 -0.95
-        YRotate 24
-        XRotate -90
-        Scale 0.36 0.28 1.00
-        TriangleMesh { obj_file ../mesh/uv_quad.obj }
     }
     MaterialIndex 7
     Sphere { center 1.72 -0.70 -0.45 radius 0.16 }
